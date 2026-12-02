@@ -64,9 +64,50 @@ export function buildClient(
     httpsAgent: new https.Agent({ rejectUnauthorized: verifySsl, ...(ca ? { ca } : {}) }),
     timeout: TIMEOUT_MS,
   });
+  guardRequestPath(client);
   attachRetry(client);
   redactCredentials(client);
   return client;
+}
+
+/** A Proxmox node name: letters, digits, '.', '_' and '-', starting with a letter or digit. */
+export const NODE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+
+/** A Proxmox storage ID: starts with a letter, then letters, digits, '.', '_' or '-'. */
+export const STORAGE_ID_RE = /^[A-Za-z][A-Za-z0-9._-]{0,99}$/;
+
+/**
+ * Whether `url` is a path this client may request: relative to the configured Proxmox
+ * API root, made of plain segments. Every call builds its path from a node name, a
+ * guest ID or a storage ID, and each caller checks its own values; this is the one
+ * rule that holds for all of them, so a value that slipped through a caller can't
+ * change which Proxmox endpoint a call lands on.
+ *
+ * Refused: a URL with its own scheme or host (axios would ignore `baseURL` for it),
+ * an empty, `.` or `..` segment, a backslash, whitespace, a control character, a `#`,
+ * and a percent-encoded dot. An encoded slash is allowed: volume IDs are sent encoded
+ * as one segment (`local%3Aiso%2Fname.iso`).
+ */
+export function isSafeApiPath(url: string): boolean {
+  if (!url.startsWith('/') || url.startsWith('//')) return false;
+  const path = url.split('?', 1)[0]!;
+  // Printable ASCII only (which rules out whitespace and control characters), and no
+  // backslash, '#' or encoded dot.
+  if (!/^[\x21-\x7e]+$/.test(path) || /[\\#]/.test(path) || /%2e/i.test(path)) return false;
+  return path
+    .slice(1)
+    .split('/')
+    .every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
+/** Refuse a request whose path fails {@link isSafeApiPath} before it leaves the process. */
+function guardRequestPath(client: AxiosInstance): void {
+  client.interceptors.request.use((config) => {
+    if (!isSafeApiPath(config.url ?? '')) {
+      throw new Error('Refusing a Proxmox request with an unexpected path');
+    }
+    return config;
+  });
 }
 
 /**
