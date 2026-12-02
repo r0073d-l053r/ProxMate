@@ -1,3 +1,13 @@
+ProxMate 1.3.6 fixes the setup wizard on Proxmox nodes whose disk pools report `vm-vol` content, tidies what the API answers when a request goes wrong, and trims what `/api/health` says without a token. No configuration changes are needed to upgrade from 1.3.x, unless you monitor `/api/health` in detail (below).
+
+- **Setup wizard: disk pools that report `vm-vol`.** On a node whose VM disk pools report their content as `vm-vol`, the wizard's **Default storage pool** dropdown was empty, and since the field is required, setup couldn't be finished. The wizard now lists a pool whether Proxmox reports `images` or `vm-vol`.
+- **Clearer API errors.** An unknown `/api` path answers `404 {"error":"Not found"}` as JSON. A malformed JSON request body answers 400, and one over the 1 MB limit answers 413; both used to answer 500.
+- **A smaller public health check.** `GET /api/health` answers `{ status, service }` to everyone, with 200 or 503 as before. The per-check breakdown, the timestamp and `?deep=1` (which also probes Proxmox) now need `METRICS_TOKEN` as a Bearer token, the same rule `/metrics` uses.
+  - Docker's healthcheck and the Android app read only `status` and `service`, so they are unaffected.
+  - If a monitor of yours reads `checks` or uses `?deep=1`, give it the token: `Authorization: Bearer <METRICS_TOKEN>`.
+
+## 1.3.5
+
 ProxMate 1.3.5 fixes an invite link that came back to life when you deleted the user who had redeemed it. No configuration changes are needed to upgrade from 1.3.x.
 
 - **Security: a deleted user's invite can't be used again.** Deleting a user made the invite they had signed up with usable again until it expired. Anyone who had seen that link could register a new account with the same quota, two-factor requirement and access window, and Admin → Invites listed it as Active with its link. Deleting a user now deletes the invite they redeemed in the same step.
