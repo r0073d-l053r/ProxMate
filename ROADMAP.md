@@ -110,6 +110,9 @@ _Nothing yet._
 
 ### Released
 
+- **v1.3.6 — setup on `vm-vol` pools, tidier API errors.** The setup wizard lists disk pools that report
+  `vm-vol` content; unknown API paths answer a JSON 404 and bad request bodies a 400 or 413; `/api/health`
+  gives its per-check details only with `METRICS_TOKEN`.
 - **v1.3.5 — deleted users' invites stay used.** Deleting a user also deletes the invite they signed up
   with, so its link can't be redeemed again.
 - **v1.3.4 — Tailscale subnet-router guard.** Guests on a Proxmox node that is also a Tailscale subnet
