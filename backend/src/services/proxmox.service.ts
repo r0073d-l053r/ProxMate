@@ -644,6 +644,15 @@ export interface PveStorage {
   content?: string;
 }
 
+/**
+ * Whether a storage can hold guest disks. Proxmox names that content type `images`,
+ * and some nodes report it as `vm-vol`; either one makes the storage a valid disk pool.
+ */
+export function storageHoldsVmDisks(s: Pick<PveStorage, 'content'>): boolean {
+  const content = (s.content ?? '').split(',').map((c) => c.trim());
+  return content.includes('images') || content.includes('vm-vol');
+}
+
 export async function getStorages(client?: AxiosInstance): Promise<PveStorage[]> {
   const c = client ?? (await getClient());
   const res = await c.get<{ data: PveStorage[] }>('/storage');
