@@ -8,6 +8,7 @@ import {
   getVersion,
   getNodes,
   getStorages,
+  storageHoldsVmDisks,
   getGuestNetworks,
   getEffectivePermissions,
   getClusterVmCount,
@@ -344,7 +345,7 @@ export async function getProxmoxResources(): Promise<{
   return {
     // Only storages that can hold VM disk images are valid disk pools.
     storages: storages
-      .filter((s) => s.content?.includes('images'))
+      .filter(storageHoldsVmDisks)
       .map((s) => ({ name: s.storage, type: s.type })),
     bridges: networks,
     nodeCount: nodes.filter((n) => n.status === 'online').length,
