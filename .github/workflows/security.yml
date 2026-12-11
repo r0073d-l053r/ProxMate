@@ -74,12 +74,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Report known-vulnerable dependencies. `|| true` keeps a single advisory
-      # from blocking unrelated PRs — review the surfaced report instead.
+      # Fail on known high or critical advisories in the dependencies that ship
+      # (dev-only tooling such as linters and test runners is left out, and
+      # moderate/low findings don't fail the job). Both audits always run, so
+      # one report doesn't hide the other.
       - name: Audit backend
-        run: cd backend && npm audit --audit-level=high || true
+        run: cd backend && npm audit --omit=dev --audit-level=high
       - name: Audit frontend
-        run: cd frontend && npm audit --audit-level=high || true
+        if: success() || failure()
+        run: cd frontend && npm audit --omit=dev --audit-level=high
 
   trivy:
     name: Trivy filesystem scan
