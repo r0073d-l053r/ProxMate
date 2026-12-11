@@ -41,7 +41,7 @@ import { api, apiBaseUrl, apiError } from "@/lib/api";
 import type { IdeCapability, IdeStatus, VmDetail } from "@/lib/types";
 import { openReadyIde } from "@/lib/ide-open";
 import { copyText } from "@/lib/clipboard";
-import { openPopup, pollUntil } from "@/lib/ide-launch";
+import { pollUntil } from "@/lib/ide-launch";
 import { POLL_REQUEST_TIMEOUT_MS, startPoll } from "@/lib/poll";
 import { useIdeInstallFlag } from "@/lib/use-ide-install";
 import { missingVmMessage } from "@/lib/vm-missing";
@@ -198,17 +198,33 @@ export default function VmDetailPage() {
   async function openIde() {
     if (!vm) return;
     const vmId = vm.id;
-    const proxyUrl = `${apiBaseUrl}/ide/${vmId}/proxy/`;
+    const fallbackUrl = `${apiBaseUrl}/ide/${vmId}/proxy/`;
+    // With a separate IDE origin the backend answers that address plus a one-use
+    // ticket; otherwise it answers null and the IDE opens on this origin.
+    const resolveUrl = () =>
+      api.post<{ url: string | null }>(`/ide/${vmId}/launch`, {}).then((r) => r.data.url ?? fallbackUrl);
     const windowName = `proxmate-ide-${vmId}`;
     const features = "popup,width=1500,height=940";
     const openWindow = (url: string) => window.open(url, windowName, features);
-    const popup = () => openPopup(proxyUrl, windowName, features);
+    const popup = () => openReadyIde({ open: openWindow, resolveUrl, checkReinstall: async () => false });
+    const failed = () => toast.error("Couldn't open the ProxMate IDE. Try again.");
     // The browser only allows a pop-up shortly after a click, so after a long wait
     // (or if a blocker refused it) hand the user a button that opens it from a fresh click.
-    const popupOrOffer = (message: string) => {
-      if (popup()) return;
+    const popupOrOffer = async (message: string) => {
+      const r = await popup();
+      if (r === "opened") return;
+      if (r === "failed") {
+        failed();
+        return;
+      }
       toast.success(message, {
-        action: { label: "Open IDE", onClick: () => void popup() },
+        action: {
+          label: "Open IDE",
+          onClick: () =>
+            void popup().then((again) => {
+              if (again === "failed") failed();
+            }),
+        },
         duration: 60_000,
       });
     };
@@ -218,13 +234,17 @@ export default function VmDetailPage() {
       // The window opens before the check so the click still allows the popup.
       const result = await openReadyIde({
         open: openWindow,
-        proxyUrl,
+        resolveUrl,
         checkReinstall: () =>
           api.get<IdeStatus>(`/ide/${vmId}/status`).then((r) => !!r.data.reinstallRequired),
       });
       if (result === "opened") return;
+      if (result === "failed") {
+        failed();
+        return;
+      }
       if (result === "blocked") {
-        popupOrOffer("ProxMate IDE is ready.");
+        await popupOrOffer("ProxMate IDE is ready.");
         return;
       }
       toast.info("This IDE was installed by an older ProxMate version and needs a reinstall before it can open. Reinstalling now…");
@@ -245,7 +265,7 @@ export default function VmDetailPage() {
         cancelled: () => !pageAlive.current,
       });
       if (r.status === "done" && r.value === "ready") {
-        popupOrOffer("ProxMate IDE is ready.");
+        await popupOrOffer("ProxMate IDE is ready.");
       } else if (r.status === "done") {
         toast.error("The IDE install didn't finish. Check the VM and try again.", {
           action: { label: "View install log", onClick: () => setIdeLogOpen(true) },

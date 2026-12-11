@@ -15,6 +15,15 @@ import {
   proveIdeGuestTarget,
   resolveIdeTargetUrl,
 } from './ide-guest-auth.service.js';
+import {
+  IDE_SESSION_COOKIE,
+  IDE_TICKET_PARAM,
+  ideOrigin,
+  ideSessionCookie,
+  ideSessionFor,
+  isIdeHost,
+  redeemIdeTicket,
+} from './ide-origin.service.js';
 
 /**
  * ProxMate IDE transport (Phase 2): reverse-proxy an in-guest code-server (HTTP +
@@ -208,9 +217,21 @@ export function guestCookieHeader(header: string | undefined, guestCookie: strin
  */
 export function mountIdeProxy(appInstance: Express): void {
   appInstance.use((req, res, next) => {
+    const origin = ideOrigin();
+    const onIdeHost = isIdeHost(req.headers.host, origin);
     const m = req.url.match(IDE_HTTP_PATH);
     if (!m) {
+      // The IDE host serves the IDE and nothing else: no API, no login.
+      if (onIdeHost) {
+        res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+        return;
+      }
       next();
+      return;
+    }
+    if (origin && !onIdeHost) {
+      // With IDE_ORIGIN set, guest-served pages never run on the ProxMate origin.
+      res.writeHead(404, { 'content-type': 'text/plain' }).end('The ProxMate IDE opens on its own address. Open it from the VM page.');
       return;
     }
     const vmId = m[1] as string;
@@ -222,8 +243,33 @@ export function mountIdeProxy(appInstance: Express): void {
       res.end();
       return;
     }
+    if (origin) {
+      // A launch ticket from the dashboard: trade it for this host's own cookie,
+      // then drop it from the address so it isn't kept in history or sent on.
+      const params = new URLSearchParams(query.slice(1));
+      const ticket = params.get(IDE_TICKET_PARAM);
+      if (ticket !== null) {
+        const ideToken = redeemIdeTicket(ticket, vmId);
+        if (!ideToken) {
+          res.writeHead(401, { 'content-type': 'text/plain' }).end('This IDE link has expired. Open the IDE again from ProxMate.');
+          return;
+        }
+        params.delete(IDE_TICKET_PARAM);
+        const left = params.toString();
+        res.writeHead(302, {
+          location: `/api/ide/${vmId}/proxy${rest}${left ? `?${left}` : ''}`,
+          'set-cookie': ideSessionCookie(ideToken, vmId, origin),
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+        });
+        res.end();
+        return;
+      }
+    }
     void (async () => {
-      const token = getCookie(req.headers.cookie, SESSION_COOKIE);
+      const token = origin
+        ? ideSessionFor(getCookie(req.headers.cookie, IDE_SESSION_COOKIE), vmId)
+        : getCookie(req.headers.cookie, SESSION_COOKIE);
       const user = token ? await verifyToken(token) : null;
       if (!user) {
         res.writeHead(401, { 'content-type': 'text/plain' }).end('Unauthorized');
@@ -256,20 +302,25 @@ export function handleIdeUpgrade(req: IncomingMessage, socket: Duplex, head: Buf
   const m = url.pathname.match(IDE_WS_PATH);
   if (!m) return false;
   void (async () => {
+    const ide = ideOrigin();
     const origin = req.headers.origin;
     const host = req.headers.host;
-    const allowed =
-      !origin ||
-      origin === (process.env['FRONTEND_URL'] || 'http://localhost:3000') ||
-      origin === `http://${host}` ||
-      origin === `https://${host}`;
+    const allowed = ide
+      ? // On its own origin the IDE is reached only from pages on that origin.
+        isIdeHost(host, ide) && origin === ide.origin
+      : !origin ||
+        origin === (process.env['FRONTEND_URL'] || 'http://localhost:3000') ||
+        origin === `http://${host}` ||
+        origin === `https://${host}`;
     if (!allowed) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }
     const vmId = m[1] as string;
-    const token = getCookie(req.headers.cookie, SESSION_COOKIE);
+    const token = ide
+      ? ideSessionFor(getCookie(req.headers.cookie, IDE_SESSION_COOKIE), vmId)
+      : getCookie(req.headers.cookie, SESSION_COOKIE);
     const user = token ? await verifyToken(token) : null;
     if (!user) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');

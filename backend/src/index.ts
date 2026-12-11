@@ -18,6 +18,7 @@ import { logger } from './lib/logger.js';
 import { loadModules } from './modules/registry.js';
 import { handleConsoleUpgrade } from './routes/console.routes.js';
 import { handleIdeUpgrade } from './services/ide-proxy.service.js';
+import { ideOrigin, isIdeHost } from './services/ide-origin.service.js';
 import { startScheduler, reconcileTick } from './services/scheduler.service.js';
 import { reconcileInterruptedPassthroughApplies } from './services/passthrough-request.service.js';
 import { runGuestMarkerBackfill } from './services/vm.service.js';
@@ -47,6 +48,11 @@ server.headersTimeout = 66_000;
 // /console + /serial, the IDE proxy claims /api/ide/:id/proxy, and anything else
 // is rejected. Each handler returns true once it takes ownership of the socket.
 server.on('upgrade', (req, socket, head) => {
+  // The separate IDE host (IDE_ORIGIN) carries the IDE's WebSockets and nothing else.
+  if (isIdeHost(req.headers.host, ideOrigin())) {
+    if (!handleIdeUpgrade(req, socket, head)) socket.destroy();
+    return;
+  }
   if (handleConsoleUpgrade(req, socket, head)) return;
   if (handleIdeUpgrade(req, socket, head)) return;
   socket.destroy();

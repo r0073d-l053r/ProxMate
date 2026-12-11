@@ -1,6 +1,7 @@
 import https from 'node:https';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { access, mkdir, writeFile, rename } from 'node:fs/promises';
 import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import { getConfig } from './config.service.js';
@@ -4210,8 +4211,13 @@ export async function getVmIps(
       if (iface.name === 'lo') continue;
       const tsIface = isTailscaleIface(iface.name);
       for (const addr of iface['ip-addresses'] ?? []) {
-        const ip = addr['ip-address'];
+        // The agent's answer comes from inside the guest, so its root user controls
+        // it: keep only bare IP literals of the declared family, never a hostname,
+        // port or other text that could later be used as a URL host.
+        const ip = addr['ip-address']?.trim();
         if (!ip) continue;
+        const family = isIP(ip);
+        if (addr['ip-address-type'] === 'ipv4' ? family !== 4 : family !== 6) continue;
         if (addr['ip-address-type'] === 'ipv4' && !ip.startsWith('127.')) {
           if (tsIface || isTailscaleIp(ip)) {
             if (!ts) ts = ip;

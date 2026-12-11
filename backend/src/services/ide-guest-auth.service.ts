@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
 import { logger } from '../lib/logger.js';
-import { isLoopbackOrLinkLocal } from '../lib/url-safety.js';
+import { ideTargetHost } from '../lib/url-safety.js';
 import { getClient, getVmIps } from './proxmox.service.js';
 import { envNumber } from '../lib/env-number.js';
 
@@ -132,8 +132,10 @@ export async function proveIdeGuest(target: string, secret: string, timeoutMs = 
  * per-VM routing precedence is unit-testable:
  *   1. `IDE_TARGET_OVERRIDE` — a single fixed URL for the rig. TEST-ONLY: it
  *      clobbers per-VM routing, so it must NOT be set in a multi-VM deployment.
- *   2. `http://<ipAddress>:<IDE_GUEST_PORT or 8080>`, never a loopback /
- *      link-local / metadata address.
+ *   2. `http://<ipAddress>:<IDE_GUEST_PORT or 8080>`, only for a bare IP literal
+ *      that is not loopback / link-local / metadata / multicast (see
+ *      {@link ideTargetHost}). The address comes from the guest agent, which the
+ *      guest's root user controls, so a hostname, port or `#` is never accepted.
  */
 export function resolveIdeTargetUrl(
   vm: { ipAddress: string | null },
@@ -141,10 +143,11 @@ export function resolveIdeTargetUrl(
 ): string | null {
   const override = env['IDE_TARGET_OVERRIDE'];
   if (override) return override;
-  if (!vm.ipAddress || isLoopbackOrLinkLocal(vm.ipAddress)) return null;
+  const host = vm.ipAddress ? ideTargetHost(vm.ipAddress) : null;
+  if (!host) return null;
   // Parsed exactly as ide-provision parses it, so the proxy and the guest agree.
   const port = envNumber('IDE_GUEST_PORT', 8080, 1, env);
-  return `http://${vm.ipAddress}:${port}`;
+  return `http://${host}:${port}`;
 }
 
 /** What {@link proveIdeGuestTarget} needs to know about a VM. */

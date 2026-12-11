@@ -59,6 +59,11 @@ async function scanPrefix<T>(file: string, parse: (buf: Buffer, ended: boolean) 
   // The decompressor first: it may refuse the format, and no file is opened then.
   const inflate = decompressor(file);
   const raw = createReadStream(file);
+  // .pipe() does not forward a read error from the file to the decompressor,
+  // so without this an unreadable file emits an unhandled 'error' and crashes
+  // the process. Pass it on so the loop below rejects and the caller gets a
+  // normal ArchiveConfigError.
+  if (inflate) raw.once('error', (err) => inflate.destroy(err));
   const stream = inflate ? raw.pipe(inflate) : raw;
   const chunks: Buffer[] = [];
   let total = 0;

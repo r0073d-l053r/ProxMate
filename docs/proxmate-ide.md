@@ -106,6 +106,26 @@ Admin **Settings ▸ IDE ▸ ProxMate IDE**:
   guest from (see Networking). **Test reachability** dials a running VM's IDE port from the backend,
   the same path the IDE proxy uses.
 
+### A separate IDE origin (recommended)
+
+The IDE page is served by code-server **inside the guest**, and whoever has root in that guest
+controls what it serves. On the ProxMate origin that page is same-origin with the dashboard, so a
+script planted in a compromised guest could call the ProxMate API as the signed-in owner.
+
+Set **`IDE_ORIGIN`** to an address of its own to close that off, for example
+`IDE_ORIGIN=https://ide.example.net`:
+
+1. Point DNS for that name at the ProxMate host. A **different registrable domain** from ProxMate
+   is best; a sibling subdomain still separates the session but shares the parent domain's cookies.
+2. Add the IDE block from `deploy/Caddyfile` (it forwards only `/api/ide/*/proxy*` to the backend).
+3. Set `IDE_ORIGIN` in `.env` and restart the backend.
+
+With it set, the IDE is served only on that host and that host serves nothing else. The dashboard
+hands the IDE window a one-use ticket that expires in a minute; the IDE host trades it for its own
+cookie, scoped to that VM's IDE, and every request is still checked against your ProxMate session
+(signing out of ProxMate closes the IDE too). The ProxMate session cookie is never sent to the IDE
+host. Left unset, the IDE keeps working on the ProxMate origin as before.
+
 ### Networking requirement (the one thing to get right)
 
 The IDE is the only feature that reaches a guest **over the network** (`guest-ip:8080`, or

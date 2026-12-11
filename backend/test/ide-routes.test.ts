@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express, { type Request, type Response } from 'express';
+import cookieParser from 'cookie-parser';
 
 // The router under test runs for whichever user this points at.
 let currentUser = { id: 'u1', role: 'user' };
@@ -56,6 +57,7 @@ beforeEach(async () => {
   currentUser = { id: 'u1', role: 'user' };
   const app = express();
   app.use(express.json());
+  app.use(cookieParser());
   app.use('/api/ide', ideRouter);
   server = http.createServer(app);
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
@@ -156,5 +158,43 @@ describe('POST /api/ide/:id/relocate — VM owner only', () => {
     currentUser = { id: 'owner1', role: 'user' };
     const r = await post();
     expect(r.status).toBe(202);
+  });
+});
+
+describe('POST /api/ide/:id/launch', () => {
+  const post = (cookie?: string) =>
+    fetch(`${base}/api/ide/vm1/launch`, { method: 'POST', headers: cookie ? { cookie } : {} });
+
+  beforeEach(() => {
+    vi.mocked(getVmWithCap).mockResolvedValue({ id: 'vm1', userId: 'u1' } as never);
+  });
+  afterEach(() => {
+    delete process.env['IDE_ORIGIN'];
+  });
+
+  it('answers null without IDE_ORIGIN, so the dashboard opens the proxy on its own origin', async () => {
+    const r = await post('proxmate_session=s1');
+    expect(await r.json()).toEqual({ url: null });
+  });
+
+  it('returns a one-use ticket URL on the IDE origin', async () => {
+    process.env['IDE_ORIGIN'] = 'https://ide.example.net';
+    const r = await post('proxmate_session=s1');
+    const { url } = (await r.json()) as { url: string };
+    expect(url).toMatch(/^https:\/\/ide\.example\.net\/api\/ide\/vm1\/proxy\/\?pm_ide_ticket=[\w-]{43}$/);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('refuses someone who does not own the VM', async () => {
+    process.env['IDE_ORIGIN'] = 'https://ide.example.net';
+    currentUser = { id: 'admin1', role: 'admin' };
+    const r = await post('proxmate_session=s1');
+    expect(r.status).toBe(403);
+  });
+
+  it('needs a browser session to tie the IDE to', async () => {
+    process.env['IDE_ORIGIN'] = 'https://ide.example.net';
+    const r = await post();
+    expect(r.status).toBe(400);
   });
 });

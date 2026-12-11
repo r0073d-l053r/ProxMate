@@ -32,6 +32,7 @@ Browser-facing ProxMate IDE management (code-server + OpenCode inside a guest). 
 |---|---|---|---|
 | GET | `/api/ide/config` | user | `getIdeCapability({ role })`: `{ available, allowByoKeys, models (shared:* and visible local:*), sharedModels }`. No gateway URL or secrets. |
 | POST | `/api/ide/:id/gateway-token` | VM owner + `ide` cap + IDE available (checked in `issueGatewayToken`) | Mint/rotate the per-VM gateway token for the owner; returns `{ token, baseUrl, models }` once. 403 for a non-owner or if IDE not available for the VM. Audited `ide.gateway_token_mint`. |
+| POST | `/api/ide/:id/launch` | VM owner + `ide` cap + browser session | The address the dashboard opens the IDE at: `{ url: null }` without `IDE_ORIGIN`; with it, the IDE origin plus a one-use 60-second ticket (see [ide-origin](/services/ide-origin.md)). 400 without a session cookie, 403 for a non-owner. |
 | POST | `/api/ide/:id/provision` | VM owner + `ide` cap + IDE available | Start installing code-server + OpenCode via the guest agent; returns `{ state }`. 403 with an owner-only message for admins and sharees. `IdeProvisionError` gives 400 with optional `code` (409 with `install_in_progress` while an install is running and not yet timed out). Audited `ide.provision`. |
 | GET | `/api/ide/:id/status` | user + viewable VM | `{ state }` from `refreshIdeState` (install progress poll); adds `reinstallRequired: true` for a `ready` install that has no guest secret, which the UI then reinstalls. |
 | POST | `/api/ide/:id/relocate` | VM owner + `ide` cap + IDE available | Background stop, offline-migrate to an AVX-capable node, start. 202 `{ started, target }`; server picks the node. `IdeProvisionError` gives 409. Audited `vm.ide_relocate`. 403 with an owner-only message for admins and sharees. |
@@ -52,7 +53,7 @@ Browser-facing ProxMate IDE management (code-server + OpenCode inside a guest). 
 
 # Relationships
 
-- Services: [ide](/services/ide.md), [ide-gateway](/services/ide-gateway.md), [ide-provision](/services/ide-provision.md), [ide-proxy](/services/ide-proxy.md), [tenant-llm-key](/services/tenant-llm-key.md), [vm](/services/vm.md), [audit](/services/audit.md).
+- Services: [ide](/services/ide.md), [ide-gateway](/services/ide-gateway.md), [ide-provision](/services/ide-provision.md), [ide-proxy](/services/ide-proxy.md), [ide-origin](/services/ide-origin.md), [tenant-llm-key](/services/tenant-llm-key.md), [vm](/services/vm.md), [audit](/services/audit.md).
 - Data: [VirtualMachine](/database/virtual-machine.md) (IDE state), [IdeGatewayToken](/database/ide-gateway-token.md), [IdeGuestSecret](/database/ide-guest-secret.md), [TenantLlmKey](/database/tenant-llm-key.md).
 - Admin policy: `PUT /api/admin/settings/ide` in the [admin router](/api/admin.md); [IDE config](/config/ide.md).
 

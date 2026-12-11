@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { Readable } from 'node:stream';
+import { Readable, pipeline } from 'node:stream';
 import {
   verifyGatewayToken,
   listGatewayModels,
@@ -102,9 +102,17 @@ router.post('/:id/llm/v1/chat/completions', gatewayAuthLimiter, requireGatewayTo
   const wantStream = body['stream'] === true;
   const upstreamBody = JSON.stringify({ ...body, model: route.model });
 
+  // Stop the upstream request when the guest goes away mid-answer, so a
+  // dropped client doesn't leave the provider streaming (and billing) into the void.
+  const abort = new AbortController();
+  res.on('close', () => {
+    if (!res.writableFinished) abort.abort();
+  });
+
   try {
     const upstream = await fetch(`${route.url}/chat/completions`, {
       method: 'POST',
+      signal: abort.signal,
       headers: {
         'content-type': 'application/json',
         ...(route.apiKey ? { authorization: `Bearer ${route.apiKey}` } : {}),
@@ -118,12 +126,20 @@ router.post('/:id/llm/v1/chat/completions', gatewayAuthLimiter, requireGatewayTo
 
     if (wantStream && upstream.body) {
       res.setHeader('cache-control', 'no-cache');
-      // Pipe the upstream SSE stream straight to the client, unbuffered.
-      Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]).pipe(res);
+      // Pipe the upstream SSE stream straight to the client, unbuffered. Use
+      // pipeline (not .pipe) so an upstream reset or a client disconnect
+      // mid-stream is handled here instead of surfacing as an unhandled
+      // 'error' event that takes the whole backend down.
+      pipeline(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res, (err) => {
+        if (err && !abort.signal.aborted) {
+          logger.warn({ err: err.message, kind: route.kind }, 'ide gateway stream ended early');
+        }
+      });
     } else {
       res.send(await upstream.text());
     }
   } catch (err) {
+    if (abort.signal.aborted) return; // client already gone; nothing to send
     logger.warn({ err: (err as Error)?.message, kind: route.kind }, 'ide gateway upstream error');
     if (!res.headersSent) {
       res.status(502).json({ error: { message: 'ProxMate IDE gateway: upstream unreachable', type: 'api_error' } });
