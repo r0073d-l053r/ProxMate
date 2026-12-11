@@ -10,7 +10,7 @@ import {
   completeSetup,
   hasAdmin,
 } from '../services/setup.service.js';
-import { NETWORK_NAME_RE, POOL_ID_RE } from '../services/proxmox.service.js';
+import { NETWORK_NAME_RE, STORAGE_ID_RE, POOL_ID_RE } from '../services/proxmox.service.js';
 import { setAuthCookies } from '../lib/cookies.js';
 import { authLimiter } from '../middleware/rate-limit.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -140,11 +140,11 @@ router.get('/proxmox/resources', async (_req: Request, res: Response) => {
 // ─── Step 3b: Save default VM settings ───────────────────────
 
 const DefaultsSchema = z.object({
-  storage: z.string().min(1),
+  storage: z.string().regex(STORAGE_ID_RE, "Storage IDs start with a letter and use only letters, digits, '.', '_' or '-'."),
   // May be typed by hand when discovery can't list it, so it gets the same check the
   // NIC writer applies rather than failing later on every deploy.
   bridge: z.string().trim().regex(NETWORK_NAME_RE, "Network names start with a letter and use only letters, digits, '.', '_' or '-' (max 32), e.g. vmbr0 or a VNet ID."),
-  isoStorage: z.string().min(1),
+  isoStorage: z.string().regex(STORAGE_ID_RE, "Storage IDs start with a letter and use only letters, digits, '.', '_' or '-'."),
 });
 
 router.post('/defaults', async (req: Request, res: Response) => {

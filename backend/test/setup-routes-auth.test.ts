@@ -14,7 +14,10 @@ vi.mock('../src/services/setup.service.js', () => ({
   saveDefaults: vi.fn(async () => undefined),
   completeSetup: vi.fn(async () => undefined),
 }));
-vi.mock('../src/services/proxmox.service.js', () => ({ NETWORK_NAME_RE: /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/ }));
+vi.mock('../src/services/proxmox.service.js', () => ({
+  NETWORK_NAME_RE: /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/,
+  STORAGE_ID_RE: /^[A-Za-z][A-Za-z0-9._-]{0,99}$/,
+}));
 vi.mock('../src/services/auth.service.js', () => ({ verifySession: vi.fn() }));
 vi.mock('../src/services/api-token.service.js', () => ({
   isApiToken: (t?: string) => !!t?.startsWith('pm_'),

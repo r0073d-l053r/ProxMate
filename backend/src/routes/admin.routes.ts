@@ -20,6 +20,7 @@ import {
   listPciMappings,
   pveMessage,
   NETWORK_NAME_RE,
+  STORAGE_ID_RE,
   POOL_ID_RE,
 } from '../services/proxmox.service.js';
 import { moveManagedGuestsIntoPool } from '../services/guest-pool.service.js';
@@ -719,13 +720,13 @@ router.post('/settings/proxmox/pool/move-guests', async (req: Request, res: Resp
 // ─── PUT /api/admin/settings/defaults ─────────────────────────
 
 const DefaultsSchema = z.object({
-  storage: z.string().min(1),
+  storage: z.string().regex(STORAGE_ID_RE, "Storage IDs start with a letter and use only letters, digits, '.', '_' or '-'."),
   // May be typed by hand when discovery can't list it, so it gets the same check the
   // NIC writer applies rather than failing later on every deploy.
   bridge: z.string().trim().regex(NETWORK_NAME_RE, "Network names start with a letter and use only letters, digits, '.', '_' or '-' (max 32), e.g. vmbr0 or a VNet ID."),
-  isoStorage: z.string().min(1),
+  isoStorage: z.string().regex(STORAGE_ID_RE, "Storage IDs start with a letter and use only letters, digits, '.', '_' or '-'."),
   // Empty string = clear the override and let the backend auto-pick.
-  backupStorage: z.string().optional(),
+  backupStorage: z.string().regex(STORAGE_ID_RE, "Storage IDs start with a letter and use only letters, digits, '.', '_' or '-'.").or(z.literal('')).optional(),
 });
 
 router.put('/settings/defaults', async (req: Request, res: Response) => {

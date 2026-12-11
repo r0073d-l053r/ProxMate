@@ -241,7 +241,7 @@ router.get('/discover', requireAdmin, async (_req: Request, res: Response) => {
 
 const RegisterSchema = z.object({
   proxmoxVmId: z.number().int().positive(),
-  node: z.string().min(1),
+  node: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 'Invalid node name'),
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
   os: z.string().max(100).optional(),
