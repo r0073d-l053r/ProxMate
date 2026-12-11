@@ -56,20 +56,62 @@ export function isBlockedIp(ip: string): boolean {
 }
 
 /**
- * Loopback / link-local / metadata / unspecified only — NARROWER than
- * {@link isBlockedIp} because it deliberately ALLOWS RFC1918 private ranges.
- * Used to sanity-check the IDE reverse-proxy target: tenant guests legitimately
- * live on a private LAN, but a spoofed guest-reported IP must never point the
- * proxy at the host's own loopback (127.0.0.1) or cloud metadata (169.254.169.254).
+ * The URL host for a guest-reported address the IDE reverse proxy may dial, or
+ * null when it must not be dialled. A guest's root user controls what its agent
+ * reports, so the value is untrusted:
+ *
+ *   - Only a literal IP is accepted. A hostname (which DNS could later point
+ *     anywhere), a port, a `#`, a `/`, an IPv6 zone, or a non-canonical IPv4
+ *     form (`0177.0.0.1`, `2130706433`, `0x7f.1`) is refused, so the string can
+ *     never steer the proxy at another host or port.
+ *   - Loopback, unspecified, `0.0.0.0/8`, link-local and cloud metadata
+ *     (`169.254.0.0/16`, `fe80::/10`), multicast/reserved (`224.0.0.0/3`,
+ *     `ff00::/8`), and IPv6 forms that embed an IPv4 address (`::ffff:…`,
+ *     `::a.b.c.d`, NAT64 `64:ff9b::/96`) are refused after parsing, not by prefix.
+ *   - RFC1918 / ULA private ranges are ALLOWED: tenant guests live there.
+ *
+ * IPv6 is returned bracketed and canonical, ready for `http://${host}:${port}`.
  * Sync (no DNS).
  */
+export function ideTargetHost(raw: string): string | null {
+  const ip = raw.trim();
+  const v = isIP(ip);
+  if (v === 4) {
+    const parts = ip.split('.').map((n) => Number(n));
+    const [a, b] = parts as [number, number, number, number];
+    if (a === 0 || a === 127) return null; // 0.0.0.0/8, loopback
+    if (a === 169 && b === 254) return null; // link-local + metadata
+    if (a >= 224) return null; // multicast / reserved / broadcast
+    return ip;
+  }
+  if (v === 6) {
+    if (ip.includes('%') || ip.includes('.')) return null; // zone id, or embedded IPv4
+    let canon: string;
+    try {
+      canon = new URL(`http://[${ip}]/`).hostname.slice(1, -1).toLowerCase();
+    } catch {
+      return null;
+    }
+    // `::`, `::1`, IPv4-mapped `::ffff:…` and IPv4-compatible forms all start with `::`;
+    // no global or ULA address does.
+    if (canon.startsWith('::')) return null;
+    if (/^fe[89ab]/.test(canon)) return null; // fe80::/10 link-local
+    if (canon.startsWith('ff')) return null; // multicast
+    if (canon.startsWith('64:ff9b:')) return null; // NAT64
+    return `[${canon}]`;
+  }
+  return null; // hostname, port, or anything else that isn't a bare IP
+}
+
+/**
+ * True when a guest-reported address must not be dialled by the IDE proxy:
+ * loopback / link-local / metadata / unspecified / multicast, or anything that
+ * is not a bare IP literal. NARROWER than {@link isBlockedIp} because it
+ * deliberately ALLOWS RFC1918 private ranges (where tenant guests live).
+ * See {@link ideTargetHost}. Sync (no DNS).
+ */
 export function isLoopbackOrLinkLocal(ip: string): boolean {
-  const s = ip.trim().toLowerCase();
-  if (s.startsWith('127.') || s === '::1') return true;
-  if (s.startsWith('169.254.')) return true;
-  if (s.startsWith('0.')) return true;
-  if (s === '::' || s.startsWith('fe80')) return true;
-  return false;
+  return ideTargetHost(ip) === null;
 }
 
 /**

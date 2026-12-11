@@ -22,7 +22,7 @@ The browser only ever talks to ProxMate; the guest is never exposed. code-server
 
 | Function | Signature summary | What it does |
 |---|---|---|
-| `resolveIdeTargetUrl` | `(vm: { ipAddress }, env?) => string \| null` | Re-exported from [ide-guest-auth](/services/ide-guest-auth.md): `IDE_TARGET_OVERRIDE` if set; else `http://<ipAddress>:<IDE_GUEST_PORT or 8080>`; null if no IP or the IP is loopback/link-local. |
+| `resolveIdeTargetUrl` | `(vm: { ipAddress }, env?) => string \| null` | Re-exported from [ide-guest-auth](/services/ide-guest-auth.md): `IDE_TARGET_OVERRIDE` if set; else `http://<ipAddress>:<IDE_GUEST_PORT or 8080>`; null unless the guest-reported value is a plain unicast IP literal (no hostname, port or path; loopback, link-local, metadata, multicast and mapped forms refused); IPv6 is bracketed. |
 | `mountIdeProxy` | `(app: Express)` | Middleware claiming `^/api/ide/([^/]+)/proxy(/...)?`; 302 to add the trailing slash; 401 without a valid session; 403 when not allowed (including a non-owner, with an owner-only message); 409 when the install has no guest secret (reinstall needed); 502 when the guest can't prove the secret; else `proxy.web` with the guest cookie attached. |
 | `guestCookieHeader` | `(header, guestCookie) => string` | The Cookie header sent to the guest: the browser's cookies minus every `proxmate_*` cookie and any `code-server-session*`, plus the server-held guest cookie. |
 | `sanitizeGuestResponseHeaders` | `(headers) => void` | Removes `Service-Worker-Allowed`, any nameless `Set-Cookie`, and any `Set-Cookie` for `proxmate_*` or `code-server-session*` (also when hidden behind leading `=` or whitespace) from a guest response (HTTP via `proxyRes`, WebSocket 101/refusals via `proxyReqWs`). |
@@ -35,6 +35,7 @@ Reads [VirtualMachine](/database/virtual-machine.md) `ipAddress` via `vm.service
 # Gotchas
 
 - Mounted FIRST in `app.ts`, ahead of helmet/CORS/JSON parsing/rate limiting, so request bodies stream untouched; code-server's own headers pass through except the ones `sanitizeGuestResponseHeaders` removes.[^app]
+- With `IDE_ORIGIN` set, the IDE is served only on that host (404 on the ProxMate host), the IDE host serves nothing else, and auth is the `proxmate_ide` cookie from a launch ticket instead of the session cookie; WebSockets there need `Origin` equal to `IDE_ORIGIN`. See [ide-origin](/services/ide-origin.md).[^proxy]
 - Only the VM's owner is served (admins and sharees with the `ide` capability get 403): guest content runs on the ProxMate origin under the guest root user's control.[^proxy]
 - ProxMate's own credentials never reach the guest: every `proxmate_*` cookie and the `Authorization` header are removed from proxied HTTP and WebSocket requests.[^proxy]
 - `changeOrigin` MUST stay false: code-server validates the WebSocket Origin against Host; rewriting Host makes it reject the management WS with 403 (verified against code-server 4.127).[^proxy]

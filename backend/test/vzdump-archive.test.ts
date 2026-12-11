@@ -128,3 +128,20 @@ describe('readArchiveConfig', () => {
     );
   });
 });
+
+describe('readArchiveConfig — unreadable compressed file', () => {
+  // A read error on the file must not escape as an unhandled stream 'error'
+  // (which takes the whole backend down); it should reject like any bad upload.
+  it.each(['vzdump-qemu-101-missing.vma.gz', 'vzdump-lxc-102-missing.tar.gz'])(
+    'rejects %s with ArchiveConfigError',
+    async (name) => {
+      await expect(readArchiveConfig(path.join(dir, name))).rejects.toBeInstanceOf(ArchiveConfigError);
+    },
+  );
+
+  it('rejects a directory named like a compressed backup', async () => {
+    const d = path.join(dir, 'vzdump-qemu-103-dir.vma.gz');
+    await import('node:fs/promises').then((fs) => fs.mkdir(d));
+    await expect(readArchiveConfig(d)).rejects.toBeInstanceOf(ArchiveConfigError);
+  });
+});

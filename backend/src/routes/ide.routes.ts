@@ -28,6 +28,8 @@ import { readIdeInstallLog, GuestFileError } from '../services/guest-file.servic
 import { pveMessage } from '../services/proxmox.service.js';
 import { GuestIdentityError, GuestErroredError } from '../services/vm.service.js';
 import type { AuthRequest } from '../types/index.js';
+import { SESSION_COOKIE } from '../lib/cookies.js';
+import { IDE_TICKET_PARAM, ideOrigin, mintIdeTicket } from '../services/ide-origin.service.js';
 
 const router = Router();
 
@@ -94,6 +96,36 @@ router.post('/:id/gateway-token', async (req: Request, res: Response) => {
     req,
   });
   res.json({ token: issued.token, baseUrl: issued.baseUrl, models });
+});
+
+// ─── POST /:id/launch ─────────────────────────────────────────
+// The address the dashboard opens the IDE at. With IDE_ORIGIN set it is the IDE
+// host plus a one-use, short-lived ticket (see ide-origin.service); unset, the
+// answer is `{ url: null }` and the dashboard opens the proxy on its own origin.
+router.post('/:id/launch', async (req: Request, res: Response) => {
+  const user = (req as AuthRequest).user;
+  const vm = await getVmWithCap(req.params['id'] as string, user, 'ide');
+  if (!vm) {
+    res.status(404).json({ error: 'VM not found' });
+    return;
+  }
+  if (!isIdeOwner(vm, user)) {
+    res.status(403).json({ error: IDE_OWNER_ONLY_MESSAGE });
+    return;
+  }
+  const origin = ideOrigin();
+  if (!origin) {
+    res.json({ url: null });
+    return;
+  }
+  const sessionToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
+  if (!sessionToken) {
+    res.status(400).json({ error: 'Open the IDE from the ProxMate web app.' });
+    return;
+  }
+  const ticket = mintIdeTicket(sessionToken, vm.id);
+  res.setHeader('cache-control', 'no-store');
+  res.json({ url: `${origin.origin}/api/ide/${encodeURIComponent(vm.id)}/proxy/?${IDE_TICKET_PARAM}=${ticket}` });
 });
 
 // ─── In-guest install (lazy provisioning on first "Open IDE") ──

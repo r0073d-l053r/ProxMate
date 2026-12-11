@@ -9,7 +9,7 @@ vi.mock('../src/services/proxmox.service.js', () => ({
   getVmIps: vi.fn(),
 }));
 // The fake guest listens on loopback, which the real target filter refuses.
-vi.mock('../src/lib/url-safety.js', () => ({ isLoopbackOrLinkLocal: () => false }));
+vi.mock('../src/lib/url-safety.js', () => ({ isLoopbackOrLinkLocal: () => false, ideTargetHost: (ip: string) => ip }));
 vi.mock('../src/lib/crypto.js', () => ({ encrypt: (s: string) => s, decrypt: (s: string) => s }));
 vi.mock('../src/lib/logger.js', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/lib/prisma.js', () => ({

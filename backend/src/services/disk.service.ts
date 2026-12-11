@@ -38,6 +38,20 @@ export function parseDisks(config: Record<string, string>): VmDisk[] {
   return disks.sort((a, b) => a.slot.localeCompare(b.slot, undefined, { numeric: true }));
 }
 
+/**
+ * The data disk at `slot`, or an error when the slot is anything else. Only a
+ * slot {@link parseDisks} lists as a non-root disk may be resized or removed: a
+ * CD-ROM (`media=cdrom`, e.g. an install or rescue ISO on ide2/ide3) or the
+ * cloud-init drive matches the same slot pattern but was never charged to quota,
+ * so "removing" it must not credit its `size=` back to the owner.
+ */
+function requireDataDisk(config: Record<string, string>, slot: string): VmDisk {
+  const disk = parseDisks(config).find((d) => d.slot === slot);
+  if (!disk) throw new Error('Disk not found.');
+  if (disk.isRoot) throw new Error('The root disk is managed from the VM resize controls.');
+  return disk;
+}
+
 /** Whole-GB size from a disk config string's `size=` token (0 if absent). */
 export function diskSizeGb(val: string): number {
   const m = /\bsize=(\d+(?:\.\d+)?)([KMGT])?/i.exec(val);
@@ -123,9 +137,8 @@ export function resizeDataDisk(vm: VirtualMachine, slot: string, sizeGb: number)
 async function resizeDataDiskLocked(row: VirtualMachine, slot: string, sizeGb: number): Promise<AutoSnapshotResult> {
   const vm = await requireOurGuest(row);
   const config = await pve.getVmConfig(vm.proxmoxNode, vm.proxmoxVmId);
-  if (!(slot in config)) throw new Error('Disk not found.');
   if (slot === pve.findPrimaryDisk(config)) throw new Error('Resize the root disk from the VM resize controls.');
-  const current = diskSizeGb(String(config[slot]));
+  const current = requireDataDisk(config, slot).sizeGb;
   if (sizeGb <= current) throw new Error(`A disk can only grow (currently ${current} GB).`);
 
   await assertStorageDelta(await ownerOf(vm), sizeGb - current);
@@ -144,9 +157,8 @@ export function removeDataDisk(vm: VirtualMachine, slot: string): Promise<void> 
 async function removeDataDiskLocked(row: VirtualMachine, slot: string): Promise<void> {
   const vm = await requireOurGuest(row, { allowError: true });
   const config = await pve.getVmConfig(vm.proxmoxNode, vm.proxmoxVmId);
-  if (!(slot in config)) throw new Error('Disk not found.');
   if (slot === pve.findPrimaryDisk(config)) throw new Error('The root disk cannot be removed.');
-  const freed = diskSizeGb(String(config[slot]));
+  const freed = requireDataDisk(config, slot).sizeGb;
 
   await pve.removeDisk(vm.proxmoxNode, vm.proxmoxVmId, slot);
   // Re-read under the lock (the caller's copy may be stale) and never go below 0.

@@ -25,3 +25,17 @@ proxmate.example.com {
 		reverse_proxy 127.0.0.1:3000
 	}
 }
+
+# Optional: the ProxMate IDE on its own address (set IDE_ORIGIN=https://ide.example.net
+# in .env). The IDE page is served by the guest, so keeping it off the ProxMate
+# origin stops a compromised guest from acting as the signed-in user. Best on a
+# different registrable domain from ProxMate. This host carries the IDE only.
+#
+# ide.example.net {
+# 	handle /api/ide/*/proxy* {
+# 		reverse_proxy 127.0.0.1:4000
+# 	}
+# 	handle {
+# 		respond 404
+# 	}
+# }
