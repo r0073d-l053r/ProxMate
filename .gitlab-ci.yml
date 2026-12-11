@@ -1,0 +1,70 @@
+# GitHub Actions parity for backend and frontend checks in .github/workflows/ci.yml.
+# Container image builds, Android, security scans, and releases are separate.
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    # Keep upstream fork PR checks on GitHub. Only run GitLab MRs from this project.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+    - when: never
+
+default:
+  image: node:22-bookworm
+  tags:
+    - docker
+  interruptible: true
+
+stages:
+  - test
+
+backend:
+  stage: test
+  script:
+    - cd backend
+    - npm ci
+    - npx --no-install prisma generate
+    - npm run lint
+    - npx --no-install tsc --noEmit
+    - npm test
+    - |
+      # Both migration sets must be recorded in the same throwaway SQLite DB.
+      db_dir="$(mktemp -d)"
+      trap 'rm -rf -- "$db_dir"' EXIT
+      export DATABASE_URL="file:$db_dir/proxmate-module-smoke.db"
+      export PROXMATE_MODULES=example
+      npx --no-install prisma migrate deploy
+      npm run db:migrate:modules
+      npx --no-install prisma migrate status --schema prisma/modules/example/schema.prisma
+      npx --no-install prisma migrate status
+
+frontend:
+  stage: test
+  variables:
+    NEXT_PUBLIC_API_URL: /api
+  script:
+    - cd frontend
+    - npm ci
+    - npm run lint
+    - npm test
+    - npm run build
+
+playwright-smoke:
+  stage: test
+  variables:
+    NEXT_PUBLIC_API_URL: /api
+  script:
+    - cd frontend
+    - npm ci
+    - |
+      # Use the Chromium version Playwright resolves from the lockfile.
+      for attempt in 1 2 3; do
+        if npx --no-install playwright install --with-deps chromium; then break; fi
+        if [ "$attempt" -eq 3 ]; then exit 1; fi
+        sleep 15
+      done
+    # Make Playwright start and use the local Next dev server, not a deployment.
+    - unset E2E_BASE_URL PW_EXECUTABLE_PATH
+    - npm run e2e -- --reporter=list
