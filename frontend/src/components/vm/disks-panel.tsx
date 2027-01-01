@@ -7,7 +7,6 @@ import { api, apiError } from "@/lib/api";
 import { autoSnapshotNote, type AutoSnapshotResult } from "@/lib/auto-snapshot";
 import type { VmDisk } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";

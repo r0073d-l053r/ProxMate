@@ -22,7 +22,6 @@ import {
   listLxcTemplates,
   getPassthroughDevices,
   getNodesHealth,
-  migratableTargets,
   migratePreflight,
 } from '../services/proxmox.service.js';
 import type { RrdTimeframe } from '../services/proxmox.service.js';

@@ -502,6 +502,14 @@ app: the mount has to exist before the container starts.
    your host directory is mounted onto. Set **Keep** (rolling retention) and
    press **Back up now** to prove the whole path works.
 
+   For security, the backend accepts only the operator-configured
+   `APPDB_BACKUP_DIR` mount or real subdirectories inside it; symbolic-link
+   subdirectories and paths outside that root are rejected on both save and
+   scheduled backup. Standalone backends must set `APPDB_BACKUP_DIR` explicitly.
+   If an existing backup directory is outside the configured root, update the
+   operator's environment or select an in-root directory; existing snapshots
+   are not moved or deleted.
+
 Snapshots are named `proxmate-appdb-YYYYMMDD-HHMMSS.db`. Retention only ever
 deletes files matching that pattern, so anything else in the directory is safe.
 

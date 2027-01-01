@@ -68,7 +68,7 @@ export async function recordAudit(input: AuditInput): Promise<void> {
       },
     });
   } catch (err) {
-    console.error(`[audit] failed to record "${input.action}":`, err);
+    console.error('[audit] failed to record "%s":', input.action, err);
   }
 }
 

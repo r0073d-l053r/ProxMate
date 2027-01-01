@@ -1,7 +1,5 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { promises as fsp } from 'node:fs';
-import path from 'node:path';
 import { requireAuth, requireSession } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { enforceMfaSetup } from '../middleware/mfa.js';
@@ -81,6 +79,7 @@ import {
   saveAppDbBackupConfig,
   runAppDbBackup,
   isValidBackupDir,
+  assertWritableBackupDir,
   explainBackupDirError,
   DEFAULT_BACKUP_DIR,
 } from '../services/appdb-backup.service.js';
@@ -236,10 +235,7 @@ router.put('/settings/appdb-backup', async (req: Request, res: Response) => {
   const dir = parsed.data.dir.trim();
   if (dir) {
     try {
-      await fsp.mkdir(dir, { recursive: true });
-      const probe = path.join(dir, `.proxmate-write-test-${process.pid}`);
-      await fsp.writeFile(probe, '');
-      await fsp.unlink(probe);
+      await assertWritableBackupDir(dir);
     } catch (err) {
       res.status(400).json({ error: explainBackupDirError(dir, err) });
       return;

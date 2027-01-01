@@ -7,6 +7,8 @@ import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig, type In
 import { getConfig } from './config.service.js';
 import { proxmoxApiErrors } from '../lib/metrics.js';
 import { envNumber } from '../lib/env-number.js';
+import { apiNodeSegment, apiStorageSegment, apiGuestSegment } from '../lib/proxmox-path.js';
+export { NODE_NAME_RE, STORAGE_ID_RE } from '../lib/proxmox-path.js';
 
 // ─── Client builder ───────────────────────────────────────────
 
@@ -70,12 +72,6 @@ export function buildClient(
   redactCredentials(client);
   return client;
 }
-
-/** A Proxmox node name: letters, digits, '.', '_' and '-', starting with a letter or digit. */
-export const NODE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
-
-/** A Proxmox storage ID: starts with a letter, then letters, digits, '.', '_' or '-'. */
-export const STORAGE_ID_RE = /^[A-Za-z][A-Za-z0-9._-]{0,99}$/;
 
 /**
  * Whether `url` is a path this client may request: relative to the configured Proxmox
@@ -906,7 +902,7 @@ export async function getIsoNodes(
 export async function getImportStorages(node: string, client?: AxiosInstance): Promise<string[]> {
   const c = client ?? (await getClient());
   const res = await c.get<{ data: Array<{ storage: string; content?: string; active?: number }> }>(
-    `/nodes/${node}/storage`,
+    `/nodes/${apiNodeSegment(node)}/storage`,
   );
   return res.data.data
     .filter((s) => s.active !== 0 && (s.content ?? '').split(',').includes('import'))
@@ -934,7 +930,7 @@ export async function downloadUrlToStorage(
     params.set('checksum', opts.checksum);
     params.set('checksum-algorithm', opts.checksumAlgorithm ?? 'sha256');
   }
-  const res = await c.post<{ data: string }>(`/nodes/${node}/storage/${storage}/download-url`, params);
+  const res = await c.post<{ data: string }>(`/nodes/${apiNodeSegment(node)}/storage/${apiStorageSegment(storage)}/download-url`, params);
   return res.data.data;
 }
 
@@ -942,7 +938,7 @@ export async function downloadUrlToStorage(
 export async function deleteStorageVolume(node: string, volid: string, client?: AxiosInstance): Promise<void> {
   const c = client ?? (await getClient());
   const storage = volid.split(':')[0];
-  await c.delete(`/nodes/${node}/storage/${storage}/content/${encodeURIComponent(volid)}`);
+  await c.delete(`/nodes/${apiNodeSegment(node)}/storage/${apiStorageSegment(storage)}/content/${encodeURIComponent(volid)}`);
 }
 
 // ─── Guest kind (QEMU VM vs LXC container) ────────────────────
@@ -1129,7 +1125,7 @@ export async function getTemplateNodes(volid: string, client?: AxiosInstance): P
   for (const node of nodeNames) {
     try {
       const content = await c.get<{ data: Array<{ volid: string }> }>(
-        `/nodes/${node}/storage/${storage}/content?content=vztmpl`,
+        `/nodes/${apiNodeSegment(node)}/storage/${apiStorageSegment(storage)}/content?content=vztmpl`,
       );
       if (content.data.data?.some((i) => i.volid === volid)) result.push(node);
     } catch {
@@ -1234,7 +1230,7 @@ export async function createCloudInitVm(config: CloudInitVmConfig, client?: Axio
   });
   if (config.tags) params.set('tags', config.tags);
   if (config.pool) params.set('pool', config.pool);
-  const res = await c.post<{ data: string }>(`/nodes/${config.node}/qemu`, params);
+  const res = await c.post<{ data: string }>(`/nodes/${apiNodeSegment(config.node)}/qemu`, params);
   return res.data.data;
 }
 
@@ -1564,7 +1560,7 @@ export async function getTemplates(client?: AxiosInstance): Promise<PveTemplate[
 /** Convert an existing (stopped) VM into a template. */
 export async function convertToTemplate(node: string, vmid: number, client?: AxiosInstance): Promise<void> {
   const c = client ?? (await getClient());
-  await c.post(`/nodes/${node}/qemu/${vmid}/template`);
+  await c.post(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/template`);
 }
 
 /** Clone a template into a new VM. Returns the Proxmox task UPID. */
@@ -1685,7 +1681,7 @@ export async function waitForTask(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const res = await c.get<{ data: { status: string; exitstatus?: string } }>(
-      `/nodes/${node}/tasks/${encodeURIComponent(upid)}/status`,
+      `/nodes/${apiNodeSegment(node)}/tasks/${encodeURIComponent(upid)}/status`,
     );
     const { status, exitstatus } = res.data.data;
     if (status === 'stopped') {
@@ -1926,7 +1922,7 @@ export async function migratePreflight(
         not_allowed_nodes?: Record<string, unknown>;
         local_disks?: Array<{ volid?: string; size?: number }>;
       };
-    }>(`/nodes/${node}/qemu/${vmid}/migrate`);
+    }>(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/migrate`);
     const d = r.data.data ?? {};
 
     let allowed = d.allowed_nodes ?? [];
@@ -1949,7 +1945,7 @@ export async function migratePreflight(
     // Every check fails OPEN: anything we cannot read leaves the node allowed,
     // because wrongly pinning a guest is worse than a warning we didn't give.
     try {
-      const cfg = (await c.get<{ data: Record<string, unknown> }>(`/nodes/${node}/qemu/${vmid}/config`))
+      const cfg = (await c.get<{ data: Record<string, unknown> }>(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/config`))
         .data.data;
 
       // 1. cpu: host cannot survive a LIVE migration across differing CPU models.
@@ -1960,7 +1956,7 @@ export async function migratePreflight(
         let running = false;
         try {
           const st = await c.get<{ data: { status?: string } }>(
-            `/nodes/${node}/qemu/${vmid}/status/current`,
+            `/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/status/current`,
           );
           running = st.data.data?.status === 'running';
         } catch {
@@ -2301,7 +2297,7 @@ export async function deleteVmConfigKeys(
   client?: AxiosInstance,
 ): Promise<void> {
   const c = client ?? (await getClient());
-  await c.put(`/nodes/${node}/qemu/${vmid}/config`, new URLSearchParams({ delete: keys.join(',') }));
+  await c.put(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/config`, new URLSearchParams({ delete: keys.join(',') }));
 }
 
 /** (Re)create a generated cloud-init drive at `slot` on `storage`. */
@@ -2351,7 +2347,7 @@ export async function getVmConfig(
   kind: GuestKind = 'qemu',
 ): Promise<Record<string, string>> {
   const c = client ?? (await getClient());
-  const res = await c.get<{ data: Record<string, unknown> }>(`/nodes/${node}/${kind}/${vmid}/config`);
+  const res = await c.get<{ data: Record<string, unknown> }>(`/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}/config`);
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(res.data.data)) out[k] = String(v);
   return out;
@@ -3845,27 +3841,27 @@ export async function ensureHostCpu(
 
 export async function deleteVm(node: string, vmid: number, client?: AxiosInstance, kind: GuestKind = 'qemu'): Promise<string> {
   const c = client ?? (await getClient());
-  const res = await c.delete<{ data: string }>(`/nodes/${node}/${kind}/${vmid}`);
+  const res = await c.delete<{ data: string }>(`/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}`);
   return res.data.data;
 }
 
 export async function startVm(node: string, vmid: number, client?: AxiosInstance, kind: GuestKind = 'qemu'): Promise<string> {
   const c = client ?? (await getClient());
-  const res = await c.post<{ data: string }>(`/nodes/${node}/${kind}/${vmid}/status/start`);
+  const res = await c.post<{ data: string }>(`/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}/status/start`);
   return res.data.data;
 }
 
 /** Graceful ACPI shutdown. */
 export async function shutdownVm(node: string, vmid: number, client?: AxiosInstance, kind: GuestKind = 'qemu'): Promise<string> {
   const c = client ?? (await getClient());
-  const res = await c.post<{ data: string }>(`/nodes/${node}/${kind}/${vmid}/status/shutdown`);
+  const res = await c.post<{ data: string }>(`/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}/status/shutdown`);
   return res.data.data;
 }
 
 /** Hard power-off. */
 export async function stopVm(node: string, vmid: number, client?: AxiosInstance, kind: GuestKind = 'qemu'): Promise<string> {
   const c = client ?? (await getClient());
-  const res = await c.post<{ data: string }>(`/nodes/${node}/${kind}/${vmid}/status/stop`);
+  const res = await c.post<{ data: string }>(`/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}/status/stop`);
   return res.data.data;
 }
 
@@ -3989,7 +3985,7 @@ export async function injectGuestSshKey(
 export async function guestAgentPing(node: string, vmid: number, client?: AxiosInstance): Promise<boolean> {
   const c = client ?? (await getClient());
   try {
-    await c.post(`/nodes/${node}/qemu/${vmid}/agent/ping`, undefined, {
+    await c.post(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/agent/ping`, undefined, {
       timeout: 3000,
       _noRetry: true,
     } as AxiosRequestConfig & { _noRetry: boolean });
@@ -4059,12 +4055,12 @@ export async function guestExecOutput(
   const c = client ?? (await getClient());
   const params = new URLSearchParams();
   for (const part of argv) params.append('command', part);
-  const res = await c.post<{ data: { pid: number } }>(`/nodes/${node}/qemu/${vmid}/agent/exec`, params);
+  const res = await c.post<{ data: { pid: number } }>(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/agent/exec`, params);
   const pid = res.data.data.pid;
 
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const st = await c.get<{ data: AgentExecStatus }>(`/nodes/${node}/qemu/${vmid}/agent/exec-status?pid=${pid}`);
+    const st = await c.get<{ data: AgentExecStatus }>(`/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/agent/exec-status?pid=${encodeURIComponent(pid)}`);
     const s = st.data.data;
     if (s.exited) {
       const out = s['out-data'] ?? '';
@@ -4137,7 +4133,7 @@ export async function getVmStatus(
   kind: GuestKind = 'qemu',
 ): Promise<PveVmStatus> {
   const c = client ?? (await getClient());
-  const res = await c.get<{ data: PveVmStatus }>(`/nodes/${node}/${kind}/${vmid}/status/current`);
+  const res = await c.get<{ data: PveVmStatus }>(`/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}/status/current`);
   return res.data.data;
 }
 

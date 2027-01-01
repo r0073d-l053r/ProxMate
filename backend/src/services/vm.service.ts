@@ -3011,7 +3011,7 @@ async function rebuildVmLocked(
 
   // Decide the target node + final disk size + the OS label we'll store, and run a
   // quota check if a template's base disk would grow this VM's allocation.
-  let targetNode = current.proxmoxNode;
+  let targetNode: string;
   let diskGb = current.storage;
   let osLabel: string;
   let storage: string | undefined;

@@ -112,7 +112,7 @@ export function AppDbBackupCard() {
             hint={
               mountedDir
                 ? `Must be ${mountedDir} (or a folder inside it) — that's the host directory mounted into ProxMate. Change where it lands on the host with PROXMATE_BACKUP_DIR in .env. Empty = disabled.`
-                : "Must be a path mounted into the backend container — set PROXMATE_BACKUP_DIR in .env (see DEPLOYMENT.md). Creating a folder on the host alone won't work. Empty = disabled."
+                : "Set an approved backup mount first: PROXMATE_BACKUP_DIR in Docker .env, or APPDB_BACKUP_DIR in a standalone backend (see DEPLOYMENT.md). Empty = disabled."
             }
           >
             <Input

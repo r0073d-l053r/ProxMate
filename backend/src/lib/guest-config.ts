@@ -114,7 +114,7 @@ const VOLUME_KEY = /^((ide|sata|scsi|virtio)\d+|efidisk0|tpmstate0|rootfs|mp\d+|
  * guest's volume, a host path — is foreign.
  */
 export function foreignVolumeKeys(cfg: Record<string, string>, vmid: number): string[] {
-  const owned = new RegExp(`^(vm|subvol|base)-${vmid}-`);
+  const ownedPrefixes = ['vm', 'subvol', 'base'].map((kind) => `${kind}-${vmid}-`);
   const out: string[] = [];
   for (const [key, raw] of Object.entries(cfg)) {
     if (!VOLUME_KEY.test(key)) continue;
@@ -132,7 +132,7 @@ export function foreignVolumeKeys(cfg: Record<string, string>, vmid: number): st
     // above the file is still the owner's.)
     const dir = parts.pop();
     const dirForeign = dir !== undefined && /^\d+$/.test(dir) && Number(dir) !== vmid;
-    if (!owned.test(last) || dirForeign) out.push(key);
+    if (!ownedPrefixes.some((prefix) => last.startsWith(prefix)) || dirForeign) out.push(key);
   }
   return out;
 }

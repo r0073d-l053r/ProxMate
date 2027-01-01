@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { guestConfigSizes, foreignVolumeKeys, hostLevelKeys } from '../lib/guest-config.js';
 import { recordAudit, type AuditActor } from './audit.service.js';
 import * as pve from './proxmox.service.js';
+import { apiNodeSegment, apiGuestSegment } from '../lib/proxmox-path.js';
 import {
   hasProxmateTag,
   writeGuestMarker,
@@ -115,7 +116,7 @@ async function snapshotBlockers(
   kind: pve.GuestKind,
   client: Awaited<ReturnType<typeof pve.getClient>>,
 ): Promise<string[]> {
-  const base = `/nodes/${node}/${kind}/${vmid}/snapshot`;
+  const base = `/nodes/${apiNodeSegment(node)}/${encodeURIComponent(kind)}/${apiGuestSegment(vmid)}/snapshot`;
   const res = await client.get<{ data: Array<{ name: string }> | null }>(base);
   const out: string[] = [];
   for (const { name } of res.data.data ?? []) {

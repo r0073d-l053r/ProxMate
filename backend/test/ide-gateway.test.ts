@@ -1,4 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { lookup } from 'node:dns/promises';
+
+// Keep the real URL safety guard; stub only DNS to make the unit test offline.
+vi.mock('node:dns/promises', () => ({ lookup: vi.fn() }));
 
 // In-memory SystemConfig so the REAL ide.service policy (allow-list, BYO gate)
 // runs unmodified while we exercise the gateway logic layered on top of it.
@@ -70,6 +74,7 @@ async function setupSharedPolicy(opts: { byo?: boolean } = {}): Promise<void> {
 beforeEach(() => {
   store.clear();
   vi.clearAllMocks();
+  vi.mocked(lookup).mockResolvedValue([{ address: '8.8.8.8', family: 4 }] as never);
   // sensible defaults; individual tests override
   ownedVm.mockResolvedValue({ id: 'vm1', userId: 'u1' } as never);
   userFindUnique.mockResolvedValue({ id: 'u1', role: 'user' } as never);
@@ -188,6 +193,16 @@ describe('resolveModelRoute — BYO gating', () => {
       apiKey: 'or-key',
       kind: 'byo',
     });
+  });
+
+  it('rejects a custom BYO endpoint resolving to a private address', async () => {
+    await setupSharedPolicy({ byo: true });
+    keyFindFirst.mockResolvedValue({
+      id: 'private', userId: 'u1', provider: 'openai-compatible', model: 'test',
+      baseUrl: 'https://example.invalid/v1/', keyEnc: 'test-key',
+    } as never);
+    vi.mocked(lookup).mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }] as never);
+    expect(await resolveModelRoute(USER, 'byo:private')).toBeNull();
   });
 
   it("rejects a BYO id that isn't the caller's", async () => {
