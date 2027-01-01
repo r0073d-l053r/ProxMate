@@ -35,6 +35,8 @@ vi.mock('../src/lib/prisma.js', () => {
 vi.mock('../src/services/mail.service.js', () => ({
   isMailConfigured: vi.fn(async () => true),
   sendMail: vi.fn(async () => undefined),
+  saveMailConfig: vi.fn(async () => undefined),
+  verifyMailConfig: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock('../src/services/auth.service.js', () => ({
   hashPassword: vi.fn(),
@@ -71,6 +73,7 @@ vi.mock('../src/services/passkey.service.js', () => ({
 }));
 vi.mock('../src/services/sso.service.js', () => ({
   saveSsoConfig: vi.fn(async () => undefined),
+  verifyDiscovery: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock('../src/services/mfa.service.js', () => ({ isMfaSetupRequired: vi.fn(async () => false) }));
 vi.mock('../src/services/kiosk.service.js', () => ({
@@ -161,6 +164,15 @@ const SESSION_ONLY: Array<[string, string, unknown?]> = [
   ['POST', '/admin/users/u2/reset-password', { password: 'newpassword' }],
   ['PUT', '/admin/settings/sso', { issuer: 'https://idp.example', clientId: 'x' }],
   ['PUT', '/admin/settings/kiosk', { pin: '' }],
+  ['PUT', '/admin/settings/smtp', { host: 'smtp.example', port: 587 }],
+  ['POST', '/admin/settings/smtp/test'],
+  ['PUT', '/admin/settings/proxmox', { host: 'https://pve.example:8006', tokenId: 'test', tokenSecret: 'fixture' }],
+  ['POST', '/admin/settings/proxmox/test'],
+  ['PUT', '/admin/settings/notifications', { emailEnabled: false, events: [] }],
+  ['POST', '/admin/settings/notifications/test'],
+  ['PUT', '/admin/settings/ide', { enabled: 'off', allowByoKeys: false }],
+  ['POST', '/admin/settings/sso/test'],
+
   // Invite links create accounts, so they are not obtainable with an API token.
   ['GET', '/invites'],
   ['POST', '/invites', { maxCpu: 1, maxRam: 512, maxStorage: 10, email: 'x@y.z' }],
@@ -190,6 +202,9 @@ describe('API tokens cannot reach account-security endpoints', () => {
     expect(prisma.inviteToken.create).not.toHaveBeenCalled();
     expect(prisma.inviteToken.updateMany).not.toHaveBeenCalled();
     expect(mailService.sendMail).not.toHaveBeenCalled();
+    expect(mailService.saveMailConfig).not.toHaveBeenCalled();
+    expect(mailService.verifyMailConfig).not.toHaveBeenCalled();
+    expect(prisma.systemConfig.upsert).not.toHaveBeenCalled();
   });
 
   it.each(ENROLLMENT)('%s %s refuses a pm_ Bearer token', async (method, path, body) => {
@@ -220,6 +235,16 @@ describe('API tokens cannot reach account-security endpoints', () => {
     expect(kioskService.setKioskPin).toHaveBeenCalledWith('');
     // The prisma stub has no such user: reaching the handler is what matters.
     expect((await call('POST', '/admin/users/u2/reset-password', { password: 'newpassword' }, BROWSER)).status).toBe(404);
+  });
+
+  it('keeps browser SMTP changes and tests available, but requires CSRF', async () => {
+    const body = { host: 'smtp.example', port: 587 };
+    expect((await call('PUT', '/admin/settings/smtp', body, { cookie: BROWSER.cookie })).status).toBe(403);
+    expect(mailService.saveMailConfig).not.toHaveBeenCalled();
+    expect((await call('PUT', '/admin/settings/smtp', body, BROWSER)).status).toBe(200);
+    expect(mailService.saveMailConfig).toHaveBeenCalledOnce();
+    expect((await call('POST', '/admin/settings/smtp/test', undefined, BROWSER)).status).toBe(200);
+    expect(mailService.verifyMailConfig).toHaveBeenCalledOnce();
   });
 
   it('still lets a pm_ token read its own identity', async () => {

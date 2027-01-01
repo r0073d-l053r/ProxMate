@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { getConfig, setConfig } from './config.service.js';
+import { ConfigInputError, getConfigGroup, updateConfigGroup, type ConfigWrite } from './config.service.js';
 
 /**
  * ProxMate IDE — an in-guest code-server (with OpenCode baked in) that ProxMate
@@ -160,17 +160,12 @@ function parseLocalModels(v: string | null): LocalModel[] {
   }
 }
 
+const IDE_KEYS = ['ide_enabled', 'ide_allow_byo_keys', 'ide_local_models', 'ide_shared_models',
+  'ide_gateway_url', 'ide_gateway_key', 'ide_ingress_cidr'] as const;
+
 /** Full IDE policy for the admin settings view (upstream secret masked to a boolean). */
 export async function getIdeConfig(): Promise<IdeConfig> {
-  const [enabled, byo, local, models, gatewayUrl, gatewayKey, ingressCidr] = await Promise.all([
-    getConfig('ide_enabled'),
-    getConfig('ide_allow_byo_keys'),
-    getConfig('ide_local_models'),
-    getConfig('ide_shared_models'),
-    getConfig('ide_gateway_url'),
-    getConfig('ide_gateway_key'),
-    getConfig('ide_ingress_cidr'),
-  ]);
+  const [enabled, byo, local, models, gatewayUrl, gatewayKey, ingressCidr] = await getConfigGroup(IDE_KEYS);
   return {
     enabled: parseTier(enabled),
     allowByoKeys: byo === 'true',
@@ -195,24 +190,24 @@ export async function saveIdeConfig(data: {
   gatewayKey?: string; // blank = keep existing
   ingressCidr?: string; // '' clears it (undefined = leave untouched)
 }): Promise<void> {
-  await setConfig('ide_enabled', data.enabled);
-  await setConfig('ide_allow_byo_keys', String(data.allowByoKeys));
-  if (data.localModels !== undefined) {
-    const withIds = data.localModels.map((m) => ({ ...m, id: m.id || randomUUID() }));
-    await setConfig('ide_local_models', JSON.stringify(withIds));
-  }
-  if (data.sharedModels !== undefined) {
-    await setConfig('ide_shared_models', JSON.stringify(data.sharedModels));
-  }
-  if (data.gatewayUrl !== undefined) {
-    await setConfig('ide_gateway_url', data.gatewayUrl.trim());
-  }
-  if (data.gatewayKey && data.gatewayKey.trim().length > 0) {
-    await setConfig('ide_gateway_key', data.gatewayKey.trim(), true);
-  }
-  if (data.ingressCidr !== undefined) {
-    await setConfig('ide_ingress_cidr', data.ingressCidr.trim());
-  }
+  await updateConfigGroup(IDE_KEYS, ([,,,, oldUrl, oldKey]) => {
+    const url = data.gatewayUrl?.trim();
+    const key = data.gatewayKey?.trim();
+    if (oldKey && url !== undefined && url !== '' && url !== (oldUrl ?? '') && !key) {
+      throw new ConfigInputError('Re-enter the IDE gateway key when changing its URL.');
+    }
+    const writes: ConfigWrite[] = [['ide_enabled', data.enabled], ['ide_allow_byo_keys', String(data.allowByoKeys)]];
+    if (data.localModels !== undefined) {
+      const withIds = data.localModels.map((m) => ({ ...m, id: m.id || randomUUID() }));
+      writes.push(['ide_local_models', JSON.stringify(withIds)]);
+    }
+    if (data.sharedModels !== undefined) writes.push(['ide_shared_models', JSON.stringify(data.sharedModels)]);
+    if (url !== undefined) writes.push(['ide_gateway_url', url]);
+    if (url === '') writes.push(['ide_gateway_key', '', false]);
+    else if (key) writes.push(['ide_gateway_key', key, true]);
+    if (data.ingressCidr !== undefined) writes.push(['ide_ingress_cidr', data.ingressCidr.trim()]);
+    return writes;
+  });
 }
 
 /**

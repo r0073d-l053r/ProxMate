@@ -389,7 +389,8 @@ export default function SettingsPage() {
         pass: smtpPass || undefined,
         from: smtpFrom || undefined,
       });
-      if (smtpPass) setSmtpHasPass(true);
+      if (!smtpUser) setSmtpHasPass(false);
+      else if (smtpPass) setSmtpHasPass(true);
       setSmtpPass("");
       toast.success("Email settings saved.");
     } catch (err) {
@@ -577,7 +578,7 @@ export default function SettingsPage() {
             <CardHeader>
               <CardTitle>Proxmox connection</CardTitle>
               <CardDescription>
-                Update the API endpoint or token. Leave the secret blank to keep the current one.
+                Update the API endpoint or token. Re-enter the secret if you change the endpoint, token ID, or turn off TLS verification.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -591,7 +592,7 @@ export default function SettingsPage() {
                 <FormField
                   label="API token secret"
                   htmlFor="tokenSecret"
-                  hint={hasSecret ? "A secret is currently set. Leave blank to keep it." : "No secret set yet."}
+                  hint={hasSecret ? "A secret is set. Leave blank only if the endpoint, token ID and TLS security are unchanged." : "No secret set yet."}
                 >
                   <Input
                     id="tokenSecret"
@@ -888,7 +889,7 @@ export default function SettingsPage() {
                   <FormField
                     label="Password"
                     htmlFor="smtpPass"
-                    hint={smtpHasPass ? "A password is set. Leave blank to keep it." : undefined}
+                    hint={smtpHasPass ? "A password is set. Re-enter it if the server, port, TLS mode or username changes." : undefined}
                   >
                     <Input
                       id="smtpPass"
@@ -988,7 +989,7 @@ export default function SettingsPage() {
                     htmlFor="ntfyToken"
                     hint={
                       ntfyHasToken
-                        ? "A token is set. Leave blank to keep it."
+                        ? "A token is set. Re-enter or remove it if you change the topic URL."
                         : "Optional — for a protected topic (tk_…). Leave blank to publish without one."
                     }
                   >

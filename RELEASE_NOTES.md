@@ -1,3 +1,16 @@
+ProxMate 1.3.8 is an important security update. It corrects authorization and credential-handling gaps in administrative settings and prevents saved credentials from being silently reused when a destination or account changes. Upgrade from v1.3.7 and earlier versions as soon as practical.
+
+- Credential-bearing settings and their connection tests now require an authenticated administrator session rather than a personal API token. Ordinary cluster automation remains available through API tokens.
+- Changing the Proxmox endpoint or token ID, disabling Proxmox TLS verification, or changing the SMTP server, port, TLS mode or username requires re-entering the corresponding credential where applicable. An intentionally unauthenticated SMTP relay clears the old password.
+- Similar protections cover notification, IDE gateway and SSO settings. Related values are read together, validated and saved transactionally.
+- Existing valid settings remain unchanged and no database schema migration is required. API clients that configured these sensitive settings should use the administrator web interface.
+
+Update through Admin → Settings → Updates, or run `./deploy/update.sh v1.3.8` from a standard installation. If you suspect a privileged API token or connected service credential was exposed, revoke and rotate affected credentials and review relevant audit logs. Updating does not revoke credentials that were previously compromised.
+
+Thanks to the security researcher who reported this issue through GitHub's private vulnerability reporting.
+
+## 1.3.7
+
 ProxMate 1.3.7 is a security and reliability update. It strengthens Proxmox API request validation, refreshes shipped dependencies, hardens the IDE and disk operations, and makes application database backups stay within their configured mount. Updating from 1.3.6 is recommended.
 
 - **Proxmox API and input hardening.** Proxmox requests remain under the configured API root; identifiers, storage settings and other inputs are validated more consistently.

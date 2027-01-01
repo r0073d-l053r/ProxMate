@@ -9,6 +9,10 @@ vi.mock('node:dns/promises', () => ({ lookup: vi.fn() }));
 const store = new Map<string, string>();
 vi.mock('../src/services/config.service.js', () => ({
   getConfig: vi.fn(async (k: string) => (store.has(k) ? store.get(k)! : null)),
+  getConfigGroup: vi.fn(async (keys: readonly string[]) => keys.map((k) => store.get(k) ?? null)),
+  updateConfigGroup: vi.fn(async (keys: readonly string[], build: (current: (string | null)[]) => [string, string, boolean?][]) => {
+    for (const [k, value] of build(keys.map((key) => store.get(key) ?? null))) store.set(k, value);
+  }),
   setConfig: vi.fn(async (k: string, v: string) => {
     store.set(k, v);
   }),

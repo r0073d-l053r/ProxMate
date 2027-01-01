@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma.js';
-import { isSetupComplete, getConfig, setConfig } from './config.service.js';
+import { ConfigInputError, isSetupComplete, getConfig, setConfig, updateConfigGroup, type ConfigWrite } from './config.service.js';
 import { createSession } from './auth.service.js';
 import {
   getClient,
@@ -73,16 +73,29 @@ export async function hasAdmin(): Promise<boolean> {
 export async function saveProxmoxConfig(data: {
   host: string;
   tokenId: string;
-  tokenSecret: string;
+  tokenSecret?: string;
   verifySsl: boolean;
   /** Optional resource pool for every guest ProxMate creates; empty clears it. */
   pool?: string;
 }): Promise<void> {
-  await setConfig('proxmox_host', data.host);
-  await setConfig('proxmox_token_id', data.tokenId);
-  await setConfig('proxmox_token_secret', data.tokenSecret, true);
-  await setConfig('proxmox_verify_ssl', String(data.verifySsl));
-  if (data.pool !== undefined) await saveGuestPool(data.pool);
+  const pool = data.pool?.trim();
+  if (pool && !POOL_ID_RE.test(pool)) throw new ConfigInputError("Pool names use only letters, digits, '-' and '_'.");
+  await updateConfigGroup(
+    ['proxmox_host', 'proxmox_token_id', 'proxmox_token_secret', 'proxmox_verify_ssl'] as const,
+    ([host, tokenId, tokenSecret, verifySsl]) => {
+      const supplied = !!data.tokenSecret?.trim();
+      if (!supplied && (!tokenSecret || data.host !== host || data.tokenId !== tokenId ||
+          (verifySsl === 'true' && !data.verifySsl))) {
+        throw new ConfigInputError('Re-enter the Proxmox token secret when changing the endpoint or token ID, or disabling TLS verification.');
+      }
+      const writes: ConfigWrite[] = [
+        ['proxmox_host', data.host], ['proxmox_token_id', data.tokenId], ['proxmox_verify_ssl', String(data.verifySsl)],
+      ];
+      if (supplied) writes.push(['proxmox_token_secret', data.tokenSecret!, true]);
+      if (pool !== undefined) writes.push(['proxmox_pool', pool]);
+      return writes;
+    },
+  );
 }
 
 /** Set (or, with an empty string, clear) the `proxmox_pool` setting. */

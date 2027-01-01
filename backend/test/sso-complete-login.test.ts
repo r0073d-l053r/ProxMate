@@ -19,7 +19,7 @@ vi.mock('../src/services/config.service.js', () => {
     sso_client_secret: 'secret',
     sso_enabled: 'true',
   };
-  return { getConfig: vi.fn(async (k: string) => cfg[k] ?? null), setConfig: vi.fn() };
+  return { getConfig: vi.fn(async (k: string) => cfg[k] ?? null), getConfigGroup: vi.fn(async (keys: readonly string[]) => keys.map((k) => cfg[k] ?? null)), setConfig: vi.fn() };
 });
 vi.mock('../src/lib/prisma.js', () => ({
   prisma: { user: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() } },

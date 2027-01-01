@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as oidc from 'openid-client';
 import { prisma } from '../lib/prisma.js';
-import { getConfig, setConfig } from './config.service.js';
+import { ConfigInputError, getConfig, getConfigGroup, updateConfigGroup, type ConfigWrite } from './config.service.js';
 import { hashPassword } from './auth.service.js';
 import type { User } from '@prisma/client';
 import { claimPendingShares } from './vm-share.service.js';
@@ -36,29 +36,23 @@ export function callbackUrl(): string {
   return `${base.replace(/\/$/, '')}/api/auth/sso/callback`;
 }
 
+const SSO_KEYS = ['sso_issuer', 'sso_client_id', 'sso_enabled', 'sso_scopes', 'sso_groups_claim',
+  'sso_admin_group', 'sso_allow_signup', 'sso_button_label', 'sso_client_secret'] as const;
+
+async function readSsoConfig(): Promise<{ config: SsoConfig | null; clientSecret: string | null }> {
+  const [issuer, clientId, enabled, scopes, groupsClaim, adminGroup, allowSignup, buttonLabel, clientSecret] =
+    await getConfigGroup(SSO_KEYS);
+  if (!issuer || !clientId) return { config: null, clientSecret };
+  return { config: {
+    enabled: enabled === 'true', issuer, clientId, scopes: scopes || DEFAULTS.scopes,
+    groupsClaim: groupsClaim || DEFAULTS.groupsClaim, adminGroup: adminGroup || '',
+    allowSignup: allowSignup === 'true', buttonLabel: buttonLabel || DEFAULTS.buttonLabel,
+  }, clientSecret };
+}
+
 /** Read SSO settings (without the secret); null when no issuer is configured. */
 export async function getSsoConfig(): Promise<SsoConfig | null> {
-  const [issuer, clientId, enabled, scopes, groupsClaim, adminGroup, allowSignup, buttonLabel] = await Promise.all([
-    getConfig('sso_issuer'),
-    getConfig('sso_client_id'),
-    getConfig('sso_enabled'),
-    getConfig('sso_scopes'),
-    getConfig('sso_groups_claim'),
-    getConfig('sso_admin_group'),
-    getConfig('sso_allow_signup'),
-    getConfig('sso_button_label'),
-  ]);
-  if (!issuer || !clientId) return null;
-  return {
-    enabled: enabled === 'true',
-    issuer,
-    clientId,
-    scopes: scopes || DEFAULTS.scopes,
-    groupsClaim: groupsClaim || DEFAULTS.groupsClaim,
-    adminGroup: adminGroup || '',
-    allowSignup: allowSignup === 'true',
-    buttonLabel: buttonLabel || DEFAULTS.buttonLabel,
-  };
+  return (await readSsoConfig()).config;
 }
 
 /** SSO is usable only when both configured AND enabled. */
@@ -85,17 +79,22 @@ export async function saveSsoConfig(data: {
   allowSignup?: boolean;
   buttonLabel?: string;
 }): Promise<void> {
-  await setConfig('sso_issuer', data.issuer.trim());
-  await setConfig('sso_client_id', data.clientId.trim());
-  await setConfig('sso_enabled', String(data.enabled));
-  await setConfig('sso_scopes', data.scopes?.trim() || DEFAULTS.scopes);
-  await setConfig('sso_groups_claim', data.groupsClaim?.trim() || DEFAULTS.groupsClaim);
-  await setConfig('sso_admin_group', data.adminGroup?.trim() ?? '');
-  await setConfig('sso_allow_signup', String(data.allowSignup ?? false));
-  await setConfig('sso_button_label', data.buttonLabel?.trim() || DEFAULTS.buttonLabel);
-  if (data.clientSecret && data.clientSecret.trim().length > 0) {
-    await setConfig('sso_client_secret', data.clientSecret, true);
-  }
+  const issuer = data.issuer.trim();
+  const clientId = data.clientId.trim();
+  await updateConfigGroup(SSO_KEYS, ([oldIssuer, oldClientId,,,,,,, oldSecret]) => {
+    const supplied = !!data.clientSecret?.trim();
+    if (oldSecret && (issuer !== oldIssuer || clientId !== oldClientId) && !supplied) {
+      throw new ConfigInputError('Re-enter the SSO client secret when changing the issuer or client ID.');
+    }
+    const writes: ConfigWrite[] = [
+      ['sso_issuer', issuer], ['sso_client_id', clientId], ['sso_enabled', String(data.enabled)],
+      ['sso_scopes', data.scopes?.trim() || DEFAULTS.scopes], ['sso_groups_claim', data.groupsClaim?.trim() || DEFAULTS.groupsClaim],
+      ['sso_admin_group', data.adminGroup?.trim() ?? ''], ['sso_allow_signup', String(data.allowSignup ?? false)],
+      ['sso_button_label', data.buttonLabel?.trim() || DEFAULTS.buttonLabel],
+    ];
+    if (supplied) writes.push(['sso_client_secret', data.clientSecret!, true]);
+    return writes;
+  });
   resetOidcCache();
 }
 
@@ -119,9 +118,8 @@ export async function verifyDiscovery(): Promise<{ ok: true }> {
 }
 
 async function getOidcConfig(): Promise<oidc.Configuration> {
-  const cfg = await getSsoConfig();
+  const { config: cfg, clientSecret } = await readSsoConfig();
   if (!cfg) throw new Error('SSO is not configured.');
-  const clientSecret = await getConfig('sso_client_secret');
   if (!clientSecret) throw new Error('SSO client secret is not set.');
 
   if (cached && cached.issuer === cfg.issuer && cached.clientId === cfg.clientId) return cached.config;

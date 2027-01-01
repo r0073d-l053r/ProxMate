@@ -110,6 +110,8 @@ _Nothing yet._
 
 ### Released
 
+- **v1.3.8 — credential settings security update.** Session-only sensitive settings, credential destination
+  binding, and transactional updates; existing valid settings are preserved.
 - **v1.3.7 — security and reliability.** Hardened Proxmox API paths and inputs, IDE, disk operations,
   and backup destinations; updated shipped dependencies and security checks.
 - **v1.3.6 — setup on `vm-vol` pools, tidier API errors.** The setup wizard lists disk pools that report

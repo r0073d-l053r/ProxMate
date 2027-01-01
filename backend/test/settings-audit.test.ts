@@ -36,11 +36,15 @@ vi.mock('../src/services/audit.service.js', () => ({
   listAudit: vi.fn(async () => []),
   listAuditForTarget: vi.fn(async () => []),
 }));
-vi.mock('../src/services/config.service.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/services/config.service.js')>()),
-  getConfig: vi.fn(async () => null),
-  setConfig: vi.fn(async () => undefined),
-}));
+vi.mock('../src/services/config.service.js', async (importOriginal) => {
+  const getConfig = vi.fn(async (_key: string): Promise<string | null> => null);
+  const setConfig = vi.fn(async (_key: string, _value: string, _sensitive?: boolean) => undefined);
+  const getConfigGroup = vi.fn(async (keys: readonly string[]) => Promise.all(keys.map((key) => getConfig(key))));
+  const updateConfigGroup = vi.fn(async (keys: readonly string[], build: (current: (string | null)[]) => [string, string, boolean?][]) => {
+    for (const args of build(await getConfigGroup(keys))) await setConfig(...args);
+  });
+  return { ...(await importOriginal<typeof import('../src/services/config.service.js')>()), getConfig, setConfig, getConfigGroup, updateConfigGroup };
+});
 vi.mock('../src/services/mail.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/services/mail.service.js')>()),
   saveMailConfig: vi.fn(async () => undefined),

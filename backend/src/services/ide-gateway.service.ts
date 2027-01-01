@@ -1,7 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { decrypt } from '../lib/crypto.js';
-import { getConfig } from './config.service.js';
+import { getConfigGroup } from './config.service.js';
 import { getVmWithCap } from './vm.service.js';
 import { getIdeCapability, getIdeConfig, isIdeOwner } from './ide.service.js';
 import { isAccessExpired } from './access.service.js';
@@ -264,9 +264,8 @@ export async function resolveModelRoute(
   const sharedId = modelId.startsWith('shared:') ? modelId.slice('shared:'.length) : modelId;
   const shared = cap.sharedModels.find((m) => m.id === sharedId);
   if (shared && (modelId.startsWith('shared:') || !modelId.includes(':'))) {
-    const gatewayUrl = await getConfig('ide_gateway_url');
+    const [gatewayUrl, gatewayKey] = await getConfigGroup(['ide_gateway_url', 'ide_gateway_key'] as const);
     if (!gatewayUrl || !gatewayUrl.trim()) return null;
-    const gatewayKey = await getConfig('ide_gateway_key'); // decrypted by config.service
     return {
       url: normalizeBase(gatewayUrl),
       apiKey: gatewayKey ?? undefined,

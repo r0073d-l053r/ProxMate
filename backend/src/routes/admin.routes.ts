@@ -4,8 +4,8 @@ import { requireAuth, requireSession } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { enforceMfaSetup } from '../middleware/mfa.js';
 import { assertPublicHttpUrlShape } from '../lib/url-safety.js';
-import { getConfig, setConfig } from '../services/config.service.js';
-import { testProxmoxConnection, saveDefaults, saveGuestPool } from '../services/setup.service.js';
+import { ConfigInputError, getConfig, setConfig } from '../services/config.service.js';
+import { testProxmoxConnection, saveDefaults, saveProxmoxConfig } from '../services/setup.service.js';
 import {
   isClusterFirewallEnabled,
   getClusterStats,
@@ -102,7 +102,7 @@ const router = Router();
 router.use(requireAuth, requireAdmin, enforceMfaSetup);
 // Routes that decide how accounts sign in (password reset, SSO, kiosk PIN) also
 // carry `requireSession`: an admin's API token automates the cluster, it must
-// not be able to take over other accounts or rewire authentication.
+// not be able to take over accounts, rewire authentication or redirect stored credentials.
 
 // ─── GET /api/admin/audit ─────────────────────────────────────
 // Append-only activity trail (who did what, when). Newest first, paginated.
@@ -275,17 +275,23 @@ const SmtpSchema = z.object({
   port: z.number().int().positive().max(65535),
   secure: z.boolean().default(false),
   user: z.string().optional(),
-  pass: z.string().optional(), // kept if blank
+  pass: z.string().optional(), // kept if blank and credential destination is unchanged
   from: z.string().optional(),
 });
 
-router.put('/settings/smtp', async (req: Request, res: Response) => {
+router.put('/settings/smtp', requireSession, async (req: Request, res: Response) => {
   const parsed = SmtpSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
     return;
   }
-  await saveMailConfig(parsed.data);
+  try {
+    await saveMailConfig(parsed.data);
+  } catch (err) {
+    if (!(err instanceof ConfigInputError)) throw err;
+    res.status(400).json({ error: err.message });
+    return;
+  }
   // Names the server and account, never the password: the audit log is readable
   // by every admin and outlives the credential.
   await recordAudit({
@@ -299,7 +305,7 @@ router.put('/settings/smtp', async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-router.post('/settings/smtp/test', async (_req: Request, res: Response) => {
+router.post('/settings/smtp/test', requireSession, async (_req: Request, res: Response) => {
   try {
     res.json(await verifyMailConfig());
   } catch (err) {
@@ -339,7 +345,7 @@ function secretChange(cleared: boolean | undefined, replaced: boolean): string {
   return cleared ? 'removed' : replaced ? 'replaced' : 'kept';
 }
 
-router.put('/settings/notifications', async (req: Request, res: Response) => {
+router.put('/settings/notifications', requireSession, async (req: Request, res: Response) => {
   const parsed = NotifySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -381,20 +387,26 @@ router.put('/settings/notifications', async (req: Request, res: Response) => {
       return;
     }
   }
-  await saveNotifyConfig({
-    webhookUrl: url,
-    clearWebhookUrl: d.clearWebhookUrl,
-    ntfyUrl,
-    ntfyToken: d.ntfyToken,
-    clearNtfy: d.clearNtfy,
-    clearNtfyToken: d.clearNtfyToken,
-    telegramBotToken: tgToken,
-    telegramChatId: d.telegramChatId,
-    clearTelegram: d.clearTelegram,
-    emailEnabled: d.emailEnabled,
-    emailTo: d.emailTo,
-    events: d.events,
-  });
+  try {
+    await saveNotifyConfig({
+      webhookUrl: url,
+      clearWebhookUrl: d.clearWebhookUrl,
+      ntfyUrl,
+      ntfyToken: d.ntfyToken,
+      clearNtfy: d.clearNtfy,
+      clearNtfyToken: d.clearNtfyToken,
+      telegramBotToken: tgToken,
+      telegramChatId: d.telegramChatId,
+      clearTelegram: d.clearTelegram,
+      emailEnabled: d.emailEnabled,
+      emailTo: d.emailTo,
+      events: d.events,
+    });
+  } catch (err) {
+    if (!(err instanceof ConfigInputError)) throw err;
+    res.status(400).json({ error: err.message });
+    return;
+  }
   // What changed, never the URL itself (it carries the receiver's token) nor any
   // other secret. The ntfy / Telegram parts appear only when the request touched
   // those channels, so a save from a client that predates them reads as before.
@@ -419,7 +431,7 @@ router.put('/settings/notifications', async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-router.post('/settings/notifications/test', async (_req: Request, res: Response) => {
+router.post('/settings/notifications/test', requireSession, async (_req: Request, res: Response) => {
   try {
     // The test reports per-channel success/failure in the body (200) — a failing
     // webhook/email is data, not a server error. Returning 5xx here would let the
@@ -494,7 +506,7 @@ const IdeSchema = z.object({
   // The admin's own local-model endpoint — may be a LAN/loopback address (Ollama,
   // vLLM), so it is deliberately NOT run through the public-URL SSRF shape check.
   gatewayUrl: z.string().max(2000).optional(),
-  gatewayKey: z.string().max(500).optional(), // kept if blank
+  gatewayKey: z.string().max(500).optional(), // kept if blank and URL is unchanged
   // The infra source the managed per-VM pinhole admits to the guest IDE port.
   ingressCidr: z
     .string()
@@ -503,13 +515,19 @@ const IdeSchema = z.object({
     .optional(),
 });
 
-router.put('/settings/ide', async (req: Request, res: Response) => {
+router.put('/settings/ide', requireSession, async (req: Request, res: Response) => {
   const parsed = IdeSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
     return;
   }
-  await saveIdeConfig(parsed.data);
+  try {
+    await saveIdeConfig(parsed.data);
+  } catch (err) {
+    if (!(err instanceof ConfigInputError)) throw err;
+    res.status(400).json({ error: err.message });
+    return;
+  }
   await recordAudit({ action: 'admin.ide_config', actor: (req as AuthRequest).user, req });
   res.json({ success: true });
 });
@@ -569,7 +587,7 @@ const SsoSchema = z.object({
   enabled: z.boolean().default(false),
   issuer: z.string().url('Issuer must be a valid URL'),
   clientId: z.string().min(1),
-  clientSecret: z.string().optional(), // kept if blank
+  clientSecret: z.string().optional(), // kept if blank and issuer/client ID unchanged
   scopes: z.string().optional(),
   groupsClaim: z.string().optional(),
   adminGroup: z.string().optional(),
@@ -583,12 +601,18 @@ router.put('/settings/sso', requireSession, async (req: Request, res: Response) 
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
     return;
   }
-  await sso.saveSsoConfig(parsed.data);
+  try {
+    await sso.saveSsoConfig(parsed.data);
+  } catch (err) {
+    if (!(err instanceof ConfigInputError)) throw err;
+    res.status(400).json({ error: err.message });
+    return;
+  }
   await recordAudit({ action: 'admin.sso_config', actor: (req as AuthRequest).user, req });
   res.json({ success: true });
 });
 
-router.post('/settings/sso/test', async (_req: Request, res: Response) => {
+router.post('/settings/sso/test', requireSession, async (_req: Request, res: Response) => {
   try {
     res.json(await sso.verifyDiscovery());
   } catch (err) {
@@ -628,7 +652,7 @@ router.post('/users/:id/reset-password', requireSession, async (req: Request, re
 });
 
 // ─── PUT /api/admin/settings/proxmox ──────────────────────────
-// tokenSecret is optional — when omitted/blank, the existing secret is kept.
+// A blank secret keeps it only when the endpoint and token ID remain unchanged.
 
 const ProxmoxUpdateSchema = z.object({
   host: z.string().url(),
@@ -643,7 +667,7 @@ const ProxmoxUpdateSchema = z.object({
     .optional(),
 });
 
-router.put('/settings/proxmox', async (req: Request, res: Response) => {
+router.put('/settings/proxmox', requireSession, async (req: Request, res: Response) => {
   const parsed = ProxmoxUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Validation failed', details: parsed.error.flatten() });
@@ -652,15 +676,15 @@ router.put('/settings/proxmox', async (req: Request, res: Response) => {
   const { host, tokenId, tokenSecret, verifySsl, pool } = parsed.data;
   const poolBefore = (await getConfig('proxmox_pool')) ?? '';
 
-  await setConfig('proxmox_host', host);
-  await setConfig('proxmox_token_id', tokenId);
-  await setConfig('proxmox_verify_ssl', String(verifySsl));
-  if (pool !== undefined) await saveGuestPool(pool);
+  try {
+    await saveProxmoxConfig(parsed.data);
+  } catch (err) {
+    if (!(err instanceof ConfigInputError)) throw err;
+    res.status(400).json({ error: err.message });
+    return;
+  }
   const poolChanged = pool !== undefined && pool !== poolBefore;
   const secretReplaced = !!tokenSecret && tokenSecret.trim().length > 0;
-  if (secretReplaced) {
-    await setConfig('proxmox_token_secret', tokenSecret, true);
-  }
 
   // Repointing ProxMate at another cluster or token is one of the most consequential
   // changes an admin can make, so it is recorded — without the secret itself.
@@ -677,7 +701,7 @@ router.put('/settings/proxmox', async (req: Request, res: Response) => {
 
 // ─── POST /api/admin/settings/proxmox/test ────────────────────
 
-router.post('/settings/proxmox/test', async (_req: Request, res: Response) => {
+router.post('/settings/proxmox/test', requireSession, async (_req: Request, res: Response) => {
   try {
     const result = await testProxmoxConnection();
     res.json(result);

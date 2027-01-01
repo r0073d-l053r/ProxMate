@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
-import { getConfig, setConfig } from './config.service.js';
+import { ConfigInputError, getConfig, getConfigGroup, updateConfigGroup, type ConfigWrite } from './config.service.js';
+
+const MAIL_KEYS = ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from'] as const;
 
 export interface MailConfig {
   host: string;
@@ -12,14 +14,7 @@ export interface MailConfig {
 
 /** Read SMTP config from SystemConfig, or null if not configured. */
 export async function getMailConfig(): Promise<MailConfig | null> {
-  const [host, port, secure, user, pass, from] = await Promise.all([
-    getConfig('smtp_host'),
-    getConfig('smtp_port'),
-    getConfig('smtp_secure'),
-    getConfig('smtp_user'),
-    getConfig('smtp_pass'),
-    getConfig('smtp_from'),
-  ]);
+  const [host, port, secure, user, pass, from] = await getConfigGroup(MAIL_KEYS);
   if (!host) return null;
   return {
     host,
@@ -44,14 +39,22 @@ export async function saveMailConfig(data: {
   pass?: string;
   from?: string;
 }): Promise<void> {
-  await setConfig('smtp_host', data.host);
-  await setConfig('smtp_port', String(data.port));
-  await setConfig('smtp_secure', String(data.secure));
-  await setConfig('smtp_user', data.user ?? '');
-  await setConfig('smtp_from', data.from ?? '');
-  if (data.pass && data.pass.trim().length > 0) {
-    await setConfig('smtp_pass', data.pass, true);
-  }
+  await updateConfigGroup(MAIL_KEYS, ([host, port, secure, user, pass]) => {
+    const nextUser = data.user ?? '';
+    const supplied = !!data.pass?.trim();
+    const destinationChanged = data.host !== host || data.port !== (Number(port) || 587) ||
+      data.secure !== (secure === 'true') || nextUser !== (user ?? '');
+    if (pass && nextUser && destinationChanged && !supplied) {
+      throw new ConfigInputError('Re-enter the SMTP password when changing the server, port, TLS mode or username.');
+    }
+    const writes: ConfigWrite[] = [
+      ['smtp_host', data.host], ['smtp_port', String(data.port)],
+      ['smtp_secure', String(data.secure)], ['smtp_user', nextUser], ['smtp_from', data.from ?? ''],
+    ];
+    if (!nextUser) writes.push(['smtp_pass', '', false]);
+    else if (supplied) writes.push(['smtp_pass', data.pass!, true]);
+    return writes;
+  });
 }
 
 function buildTransport(cfg: MailConfig) {

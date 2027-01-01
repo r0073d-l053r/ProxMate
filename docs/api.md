@@ -22,7 +22,7 @@ the two apart.
 
 ### Session-only routes
 
-Routes that change how an account signs in or is secured accept only a browser
+Routes that change how an account signs in, is secured, or where sensitive credentials are used accept only a browser
 session. Called with an API token they answer **403** (`API tokens cannot manage
 account security — use the web app.`):
 
@@ -34,7 +34,11 @@ account security — use the web app.`):
 | Passkeys | `POST /api/auth/passkeys/register/options`, `POST /api/auth/passkeys/register/verify`, `GET /api/auth/passkeys`, `DELETE /api/auth/passkeys/:id` |
 | API tokens | `GET /api/api-tokens`, `POST /api/api-tokens`, `DELETE /api/api-tokens/:id` |
 | Invites (admin) | `GET /api/invites`, `POST /api/invites`, `POST /api/invites/:id/send` |
-| Admin | `PUT /api/admin/settings/kiosk`, `PUT /api/admin/settings/sso`, `POST /api/admin/users/:id/reset-password`, `POST /api/admin/encryption-key-backup/confirm` |
+| Admin | `PUT /api/admin/settings/kiosk`, `PUT /api/admin/settings/sso`, `POST /api/admin/settings/sso/test`, `POST /api/admin/users/:id/reset-password`, `POST /api/admin/encryption-key-backup/confirm` |
+| Credential-bearing settings | `PUT /api/admin/settings/{smtp,proxmox,notifications,ide}`, `POST /api/admin/settings/{smtp,proxmox,notifications}/test` |
+| Setup | All steps after the initial admin creation |
+
+For SMTP and Proxmox, re-enter the credential when changing its destination or account/token identity. Changing a protected ntfy topic requires re-entering or explicitly clearing its access token; an IDE gateway or SSO destination change requires re-entering its saved secret.
 
 Everything else an account can do — VMs, backups, snapshots, shares, templates,
 and the rest of the admin API — works with a token.

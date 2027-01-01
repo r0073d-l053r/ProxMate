@@ -13,7 +13,7 @@ import {
 import { NETWORK_NAME_RE, STORAGE_ID_RE, POOL_ID_RE } from '../services/proxmox.service.js';
 import { setAuthCookies } from '../lib/cookies.js';
 import { authLimiter } from '../middleware/rate-limit.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireSession } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/admin.js';
 import type { AuthRequest } from '../types/index.js';
 
@@ -81,7 +81,7 @@ router.post('/admin', async (req: Request, res: Response) => {
 // credentials, defaults, finishing) is admin configuration, so it requires that
 // session (cookie + CSRF header) like any other admin write. An operator who
 // lost the step-1 session signs in normally and the wizard picks up again.
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth, requireAdmin, requireSession);
 
 // ─── Step 2: Save Proxmox connection config ───────────────────
 

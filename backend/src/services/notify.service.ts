@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma.js';
-import { getConfig, setConfig } from './config.service.js';
+import { ConfigInputError, getConfigGroup, updateConfigGroup, type ConfigWrite } from './config.service.js';
 import { getMailConfig, sendMail } from './mail.service.js';
 import { notificationEmail } from '../lib/email-templates.js';
 import { assertSafeOutboundUrl } from '../lib/url-safety.js';
@@ -79,18 +79,14 @@ function parseEvents(csv: string | null, version: string | null): NotifyEvent[] 
   return NOTIFY_EVENTS.filter((e) => set.has(e));
 }
 
+const NOTIFY_KEYS = [
+  'notify_webhook_url', 'notify_ntfy_url', 'notify_ntfy_token',
+  'notify_telegram_bot_token', 'notify_telegram_chat_id', 'notify_email_enabled',
+  'notify_email_to', 'notify_events', 'notify_events_version',
+] as const;
+
 export async function getNotifyConfig(): Promise<NotifyConfig> {
-  const [url, ntfyUrl, ntfyToken, tgToken, tgChat, emailEnabled, emailTo, events, eventsVersion] = await Promise.all([
-    getConfig('notify_webhook_url'),
-    getConfig('notify_ntfy_url'),
-    getConfig('notify_ntfy_token'),
-    getConfig('notify_telegram_bot_token'),
-    getConfig('notify_telegram_chat_id'),
-    getConfig('notify_email_enabled'),
-    getConfig('notify_email_to'),
-    getConfig('notify_events'),
-    getConfig('notify_events_version'),
-  ]);
+  const [url, ntfyUrl, ntfyToken, tgToken, tgChat, emailEnabled, emailTo, events, eventsVersion] = await getConfigGroup(NOTIFY_KEYS);
   return {
     webhookUrl: url ?? '',
     ntfyUrl: ntfyUrl ?? '',
@@ -180,41 +176,42 @@ export async function saveNotifyConfig(cfg: {
   events: NotifyEvent[];
 }): Promise<void> {
   const url = (cfg.webhookUrl ?? '').trim();
-  // A webhook URL is effectively a secret (anyone with it can post) → encrypt it
-  // when present; store an empty marker (non-sensitive) when removed.
-  if (cfg.clearWebhookUrl) await setConfig('notify_webhook_url', '', false);
-  else if (url) await setConfig('notify_webhook_url', url, true);
-
-  // ntfy: the topic URL and the token are both secrets (a public topic name is
-  // its own credential), stored and cleared the same way as the webhook URL.
   const ntfyUrl = (cfg.ntfyUrl ?? '').trim();
   const ntfyToken = (cfg.ntfyToken ?? '').trim();
-  if (cfg.clearNtfy) {
-    await setConfig('notify_ntfy_url', '', false);
-    await setConfig('notify_ntfy_token', '', false);
-  } else {
-    if (ntfyUrl) await setConfig('notify_ntfy_url', ntfyUrl, true);
-    if (cfg.clearNtfyToken) await setConfig('notify_ntfy_token', '', false);
-    else if (ntfyToken) await setConfig('notify_ntfy_token', ntfyToken, true);
-  }
-
-  // Telegram: the bot token is the secret; the chat id is not.
   const tgToken = (cfg.telegramBotToken ?? '').trim();
-  if (cfg.clearTelegram) {
-    await setConfig('notify_telegram_bot_token', '', false);
-    await setConfig('notify_telegram_chat_id', '');
-  } else {
-    if (tgToken) await setConfig('notify_telegram_bot_token', tgToken, true);
-    if (cfg.telegramChatId !== undefined) await setConfig('notify_telegram_chat_id', cfg.telegramChatId.trim());
-  }
-
-  await setConfig('notify_email_enabled', String(cfg.emailEnabled));
-  await setConfig('notify_email_to', (cfg.emailTo ?? '').trim());
-  await setConfig('notify_events', cfg.events.filter((e) => NOTIFY_EVENTS.includes(e)).join(','));
-  // Records that this CSV was written by a UI aware of every current event, so
-  // parseEvents stops auto-enabling the later additions and an explicit
-  // opt-out sticks.
-  await setConfig('notify_events_version', EVENTS_VERSION);
+  await updateConfigGroup(NOTIFY_KEYS, ([, previousNtfyUrl, previousNtfyToken, previousBot, previousChat]) => {
+    if (!cfg.clearNtfy && ntfyUrl && ntfyUrl !== previousNtfyUrl && previousNtfyToken &&
+        !cfg.clearNtfyToken && !ntfyToken) {
+      throw new ConfigInputError('Re-enter or explicitly remove the ntfy access token when changing the topic URL.');
+    }
+    if (!cfg.clearTelegram && (tgToken || previousBot) && !(cfg.telegramChatId?.trim() ?? previousChat)) {
+      throw new ConfigInputError('Enter the Telegram chat id to send to (or remove Telegram).');
+    }
+    const writes: ConfigWrite[] = [];
+    // Webhook and ntfy URLs can themselves contain access credentials.
+    if (cfg.clearWebhookUrl) writes.push(['notify_webhook_url', '', false]);
+    else if (url) writes.push(['notify_webhook_url', url, true]);
+    if (cfg.clearNtfy) {
+      writes.push(['notify_ntfy_url', '', false], ['notify_ntfy_token', '', false]);
+    } else {
+      if (ntfyUrl) writes.push(['notify_ntfy_url', ntfyUrl, true]);
+      if (cfg.clearNtfyToken) writes.push(['notify_ntfy_token', '', false]);
+      else if (ntfyToken) writes.push(['notify_ntfy_token', ntfyToken, true]);
+    }
+    if (cfg.clearTelegram) {
+      writes.push(['notify_telegram_bot_token', '', false], ['notify_telegram_chat_id', '']);
+    } else {
+      if (tgToken) writes.push(['notify_telegram_bot_token', tgToken, true]);
+      if (cfg.telegramChatId !== undefined) writes.push(['notify_telegram_chat_id', cfg.telegramChatId.trim()]);
+    }
+    writes.push(
+      ['notify_email_enabled', String(cfg.emailEnabled)],
+      ['notify_email_to', (cfg.emailTo ?? '').trim()],
+      ['notify_events', cfg.events.filter((e) => NOTIFY_EVENTS.includes(e)).join(',')],
+      ['notify_events_version', EVENTS_VERSION],
+    );
+    return writes;
+  });
 }
 
 /**

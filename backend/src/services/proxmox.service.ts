@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { access, mkdir, writeFile, rename } from 'node:fs/promises';
 import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
-import { getConfig } from './config.service.js';
+import { getConfig, getConfigGroup } from './config.service.js';
 import { proxmoxApiErrors } from '../lib/metrics.js';
 import { envNumber } from '../lib/env-number.js';
 import { apiNodeSegment, apiStorageSegment, apiGuestSegment } from '../lib/proxmox-path.js';
@@ -224,12 +224,9 @@ export interface ProxmoxConnection {
 
 /** Read the Proxmox connection config from SystemConfig. */
 export async function getConnectionConfig(): Promise<ProxmoxConnection> {
-  const [host, tokenId, tokenSecret, verifySslStr] = await Promise.all([
-    getConfig('proxmox_host'),
-    getConfig('proxmox_token_id'),
-    getConfig('proxmox_token_secret'),
-    getConfig('proxmox_verify_ssl'),
-  ]);
+  const [host, tokenId, tokenSecret, verifySslStr] = await getConfigGroup([
+    'proxmox_host', 'proxmox_token_id', 'proxmox_token_secret', 'proxmox_verify_ssl',
+  ] as const);
   if (!host || !tokenId || !tokenSecret) throw new Error('Proxmox is not configured');
   return { host, tokenId, tokenSecret, verifySsl: verifySslStr === 'true', ca: getProxmoxCa() };
 }

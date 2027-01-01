@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../src/services/config.service.js', () => ({ getConfig: vi.fn(), setConfig: vi.fn() }));
+vi.mock('../src/services/config.service.js', async (importOriginal) => {
+  const getConfig = vi.fn(async (_key: string): Promise<string | null> => null);
+  const setConfig = vi.fn(async (_key: string, _value: string, _sensitive?: boolean) => undefined);
+  const getConfigGroup = vi.fn(async (keys: readonly string[]) => Promise.all(keys.map((key) => getConfig(key))));
+  const updateConfigGroup = vi.fn(async (keys: readonly string[], build: (current: (string | null)[]) => [string, string, boolean?][]) => {
+    for (const args of build(await getConfigGroup(keys))) await setConfig(...args);
+  });
+  return { ...(await importOriginal<typeof import('../src/services/config.service.js')>()), getConfig, setConfig, getConfigGroup, updateConfigGroup };
+});
 vi.mock('../src/services/mail.service.js', () => ({ getMailConfig: vi.fn(), sendMail: vi.fn() }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: { user: { findMany: vi.fn() } } }));
 // The SSRF guard does a real DNS lookup before the webhook POST; stub it so unit
@@ -46,6 +54,7 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  configure();
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockResolvedValue({ ok: true, status: 200 });
   sendMailMock.mockResolvedValue();

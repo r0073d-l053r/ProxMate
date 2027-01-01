@@ -30,6 +30,7 @@ vi.mock('../src/middleware/rate-limit.js', () => ({
 import setupRoutes from '../src/routes/setup.routes.js';
 import * as setupService from '../src/services/setup.service.js';
 import * as authService from '../src/services/auth.service.js';
+import { verifyApiToken } from '../src/services/api-token.service.js';
 import { SESSION_COOKIE } from '../src/lib/cookies.js';
 
 const verifySession = vi.mocked(authService.verifySession);
@@ -93,6 +94,16 @@ describe('setup steps after the admin exists', () => {
     expect(setupService.getProxmoxResources).not.toHaveBeenCalled();
     expect(setupService.saveDefaults).not.toHaveBeenCalled();
     expect(setupService.completeSetup).not.toHaveBeenCalled();
+  });
+
+  it('rejects API-token access to credential configuration during setup', async () => {
+    vi.mocked(verifyApiToken).mockResolvedValue(ADMIN as never);
+    const res = await fetch(`${base}/proxmox`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer pm_fixture' },
+      body: JSON.stringify(PROXMOX),
+    });
+    expect(res.status).toBe(403);
+    expect(setupService.saveProxmoxConfig).not.toHaveBeenCalled();
   });
 
   it('rejects a signed-in non-admin', async () => {
