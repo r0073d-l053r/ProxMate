@@ -110,6 +110,8 @@ _Nothing yet._
 
 ### Released
 
+- **v1.3.7 — security and reliability.** Hardened Proxmox API paths and inputs, IDE, disk operations,
+  and backup destinations; updated shipped dependencies and security checks.
 - **v1.3.6 — setup on `vm-vol` pools, tidier API errors.** The setup wizard lists disk pools that report
   `vm-vol` content; unknown API paths answer a JSON 404 and bad request bodies a 400 or 413; `/api/health`
   gives its per-check details only with `METRICS_TOKEN`.
