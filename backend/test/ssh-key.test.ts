@@ -35,6 +35,13 @@ beforeEach(() => {
 });
 
 describe('isValidPublicKey', () => {
+  it('handles long whitespace and separates optional comments without backtracking', () => {
+    expect(isValidPublicKey('ssh-rsa' + ' '.repeat(4000) + 'AAAA comment')).toBe(true);
+    expect(isValidPublicKey('ssh-rsa' + ' '.repeat(4000) + '! comment')).toBe(false);
+    expect(isValidPublicKey('sk-ssh-ed25519@openssh.com\tAAAA optional comment')).toBe(true);
+    expect(isValidPublicKey('ssh-rsa AAAA! comment')).toBe(false);
+  });
+
   it('accepts ed25519, rsa, and ecdsa keys', () => {
     expect(isValidPublicKey('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 me@host')).toBe(true);
     expect(isValidPublicKey('ssh-rsa AAAAB3NzaC1yc2E')).toBe(true);

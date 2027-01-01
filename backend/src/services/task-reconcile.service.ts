@@ -529,7 +529,7 @@ async function settleCreatingVm(
   }
   if (kind === 'create' || kind === 'create-lxc' || kind === 'rebuild-iso') {
     // These creates tag the guest as they make it: an untagged guest isn't theirs.
-    if ((rebuild || kind === null) && (await hasBackups())) return hold('its VMID holds an untagged guest; machine held');
+    if (rebuild && (await hasBackups())) return hold('its VMID holds an untagged guest; machine held');
     return drop('its VMID holds an untagged guest that is not its own, record removed');
   }
   return holdForAdmin(

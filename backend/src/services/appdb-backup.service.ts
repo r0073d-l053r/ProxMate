@@ -1,5 +1,6 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { getConfig, setConfig } from './config.service.js';
 import { logger } from '../lib/logger.js';
@@ -62,6 +63,17 @@ export async function getAppDbBackupConfig(): Promise<AppDbBackupConfig> {
 export async function saveAppDbBackupConfig(data: { dir: string; keep: number }): Promise<void> {
   await setConfig('appdb_backup_dir', data.dir.trim());
   await setConfig('appdb_backup_keep', String(data.keep));
+}
+
+/** Prove the admin-selected backup directory can receive a private file.
+ * Use a fresh, exclusively created probe: never overwrite or remove an
+ * unrelated entry when a backup and a settings save run concurrently. */
+export async function assertWritableBackupDir(dir: string): Promise<void> {
+  if (!dir || !path.isAbsolute(dir)) throw new Error('Backup directory must be an absolute path');
+  await fsp.mkdir(dir, { recursive: true });
+  const probe = path.join(dir, `.proxmate-write-test-${randomBytes(16).toString('hex')}`);
+  await fsp.writeFile(probe, '', { flag: 'wx', mode: 0o600 });
+  await fsp.unlink(probe);
 }
 
 /** Valid target dir: empty (disabled) or an absolute path (no relative surprises). */
@@ -144,10 +156,7 @@ export async function runAppDbBackup(now: Date = new Date()): Promise<AppDbBacku
   // Create + prove writability BEFORE the VACUUM, so a misconfigured directory
   // fails with an explanation instead of a raw errno from deep inside SQLite.
   try {
-    await fsp.mkdir(dir, { recursive: true });
-    const probe = path.join(dir, `.proxmate-write-test-${process.pid}`);
-    await fsp.writeFile(probe, '');
-    await fsp.unlink(probe);
+    await assertWritableBackupDir(dir);
   } catch (err) {
     const reason = explainBackupDirError(dir, err);
     logger.warn({ dir, err }, 'app-db backup target is not writable');

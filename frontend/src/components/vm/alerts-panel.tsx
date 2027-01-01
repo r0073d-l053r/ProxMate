@@ -8,7 +8,6 @@ import type { AlertRule, AlertMetric } from "@/lib/types";
 import { formatRelative } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { FormField } from "@/components/form-field";
 import {

@@ -31,7 +31,10 @@ export const TENANT_ALLOWED_COMPAT_BASES = [
 
 /** Normalize a base URL for allow-list comparison: lowercase, no trailing slashes. */
 function normalizeBase(url: string): string {
-  return url.trim().toLowerCase().replace(/\/+$/, '');
+  const normalized = url.trim().toLowerCase();
+  let end = normalized.length;
+  while (end > 0 && normalized.charCodeAt(end - 1) === 47) end--;
+  return normalized.slice(0, end);
 }
 
 const TENANT_ALLOWED_NORMALIZED = new Set(TENANT_ALLOWED_COMPAT_BASES.map(normalizeBase));

@@ -141,7 +141,7 @@ export default function AdminMonitorPage() {
     }
     // replace, not push: leaving the dashboard one history entry beneath the
       // panel is what made the browser Back button an exit-gate bypass.
-      router.replace("/kiosk");
+    router.replace("/kiosk");
   };
 
   return (

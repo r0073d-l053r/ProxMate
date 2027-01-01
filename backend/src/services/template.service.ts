@@ -3,6 +3,7 @@ import type { Template, VirtualMachine } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { getConfig, setConfig } from './config.service.js';
 import * as pve from './proxmox.service.js';
+import { apiNodeSegment, apiGuestSegment } from '../lib/proxmox-path.js';
 import { requireOurGuest, markTemplateGuest, templateGuestIdentity, nextVmId } from './vm.service.js';
 import { notify } from './notify.service.js';
 
@@ -474,7 +475,7 @@ async function bakeGuestAgent(
     // would make the template's provenance a lie and could cross an isolation boundary.
     // If that bridge has no egress the bake fails, which is the honest answer.
     await client.put(
-      `/nodes/${node}/qemu/${vmid}/config`,
+      `/nodes/${apiNodeSegment(node)}/qemu/${apiGuestSegment(vmid)}/config`,
       new URLSearchParams({ cicustom: `user=${snippet}`, ipconfig0: 'ip=dhcp', agent: 'enabled=1' }),
     );
     await pve.waitForTask(node, await pve.startVm(node, vmid, client), client);
@@ -593,7 +594,7 @@ async function buildCloudTemplateVm(opts: {
   const isoStorage = (await getConfig('iso_storage')) ?? '';
   const importStorage = importStorages.includes(isoStorage) ? isoStorage : importStorages[0]!;
 
-  const safeName = opts.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'cloud-image';
+  const safeName = opts.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').replace(/-$/, '').slice(0, 40) || 'cloud-image';
   const filename = `${safeName}-${Date.now()}.qcow2`;
   const importFrom = `${importStorage}:import/${filename}`;
 

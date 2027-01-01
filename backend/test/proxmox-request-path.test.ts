@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { AxiosAdapter } from 'axios';
-import { buildClient, isSafeApiPath, NODE_NAME_RE, STORAGE_ID_RE } from '../src/services/proxmox.service.js';
+import { apiNodeSegment, apiStorageSegment, apiGuestSegment } from '../src/lib/proxmox-path.js';
+import { buildClient, isSafeApiPath, NODE_NAME_RE, STORAGE_ID_RE, getVmConfig, downloadUrlToStorage } from '../src/services/proxmox.service.js';
 
 /**
  * Every Proxmox call builds its path from a node name, a guest ID or a storage ID.
@@ -83,5 +84,40 @@ describe('name patterns', () => {
   it('storage IDs', () => {
     for (const ok of ['local', 'local-lvm', 'pool_a', 'ceph.rbd']) expect(STORAGE_ID_RE.test(ok), ok).toBe(true);
     for (const bad of ['', '..', 'a/b', '1pool', 'a b', 'x?y']) expect(STORAGE_ID_RE.test(bad), bad).toBe(false);
+  });
+});
+
+describe('validated API path identifiers', () => {
+  it('preserves legitimate node, storage and numeric guest IDs', () => {
+    expect(apiNodeSegment('pve.lab-1')).toBe('pve.lab-1');
+    expect(apiStorageSegment('local-lvm')).toBe('local-lvm');
+    expect(apiGuestSegment(101)).toBe('101');
+  });
+
+  it('refuses non-identifiers before encoding', () => {
+    for (const bad of ['', '.', '..', 'node/other', 'node?extra', 'node#section', 'pve\n', 'x%2f']) {
+      expect(() => apiNodeSegment(bad)).toThrow(/Invalid Proxmox node/);
+      expect(() => apiStorageSegment(bad)).toThrow(/Invalid Proxmox storage/);
+    }
+    for (const bad of [0, -1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => apiGuestSegment(bad)).toThrow(/Invalid Proxmox guest ID/);
+    }
+  });
+
+  it('uses the intended path for valid service calls and refuses invalid identifiers before the adapter', async () => {
+    const sent: string[] = [];
+    const c = buildClient('https://pve.example:8006', 'id', 'test', true);
+    c.defaults.adapter = async (config) => {
+      sent.push(config.url ?? '');
+      return { data: { data: {} }, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    await getVmConfig('pve.lab-1', 101, c, 'lxc');
+    expect(sent).toEqual(['/nodes/pve.lab-1/lxc/101/config']);
+    sent.length = 0;
+    await expect(getVmConfig('node/other', 101, c)).rejects.toThrow(/Invalid Proxmox node/);
+    await expect(getVmConfig('pve', 0, c)).rejects.toThrow(/Invalid Proxmox guest ID/);
+    await expect(downloadUrlToStorage('pve', 'local/other', { url: 'https://example.invalid/test.qcow2', filename: 'test.qcow2' }, c))
+      .rejects.toThrow(/Invalid Proxmox storage/);
+    expect(sent).toEqual([]);
   });
 });

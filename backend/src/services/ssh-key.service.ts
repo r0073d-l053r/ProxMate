@@ -9,14 +9,18 @@ import { prisma } from '../lib/prisma.js';
  * Separators are space/tab ONLY (no `\s`, which matches newlines): a multi-line
  * value could otherwise smuggle a second `authorized_keys` entry into cloud-init.
  */
-const OPENSSH_KEY_RE =
-  /^(ssh-(rsa|ed25519|dss)|ecdsa-sha2-[a-z0-9-]+|sk-(ssh-ed25519|ecdsa-sha2-[a-z0-9-]+)@openssh\.com)[ \t]+[A-Za-z0-9+/=]+([ \t]+[^\r\n]*)?$/;
+const OPENSSH_KEY_TYPE_RE =
+  /^(ssh-(rsa|ed25519|dss)|ecdsa-sha2-[a-z0-9-]+|sk-(ssh-ed25519|ecdsa-sha2-[a-z0-9-]+)@openssh\.com)$/;
+const OPENSSH_KEY_BLOB_RE = /^[A-Za-z0-9+/=]+$/;
 
 export function isValidPublicKey(key: string): boolean {
   const k = key.trim();
   // Single line only — reject any embedded CR/LF (authorized_keys injection guard).
   if (/[\r\n]/.test(k)) return false;
-  return OPENSSH_KEY_RE.test(k);
+  // The type and blob are non-overlapping tokens. The remaining text is the
+  // optional comment; separating it avoids backtracking over whitespace.
+  const [type = '', blob = ''] = k.split(/[ \t]+/, 2);
+  return OPENSSH_KEY_TYPE_RE.test(type) && OPENSSH_KEY_BLOB_RE.test(blob);
 }
 
 /** A user's saved keys, newest first. */

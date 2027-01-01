@@ -22,6 +22,7 @@ vi.mock('../src/lib/prisma.js', () => ({
 import { prisma } from '../src/lib/prisma.js';
 import {
   appDbBackupFileName,
+  assertWritableBackupDir,
   APPDB_BACKUP_FILE_RE,
   getAppDbBackupConfig,
   saveAppDbBackupConfig,
@@ -41,6 +42,21 @@ beforeEach(() => {
 async function tmpDir(): Promise<string> {
   return await fsp.mkdtemp(path.join(os.tmpdir(), 'pm-appdb-'));
 }
+
+describe('backup directory write probe', () => {
+  it('does not overwrite pre-existing files and leaves no temporary probes', async () => {
+    const dir = await tmpDir();
+    const sentinel = `.proxmate-write-test-${process.pid}`;
+    try {
+      await fsp.writeFile(path.join(dir, sentinel), 'keep me');
+      await Promise.all([assertWritableBackupDir(dir), assertWritableBackupDir(dir)]);
+      expect(await fsp.readFile(path.join(dir, sentinel), 'utf8')).toBe('keep me');
+      expect(await fsp.readdir(dir)).toEqual([sentinel]);
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('appdb-backup — filenames + config', () => {
   it('filenames are UTC-stamped and sort chronologically', () => {
