@@ -10,7 +10,7 @@ This page explains, in plain language, who can use what.
 
 ## Copyright
 
-Copyright © 2026 Jewell Net LLC. All rights reserved.
+Copyright © 2026-2027 Jewell Net LLC. All rights reserved.
 
 "ProxMate" and the ProxMate logo are trademarks of Jewell Net LLC and are **not**
 licensed under the open-source license below — see *Trademark* at the bottom.
