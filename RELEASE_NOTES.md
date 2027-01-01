@@ -1,3 +1,15 @@
+ProxMate 1.3.7 is a security and reliability update. It strengthens Proxmox API request validation, refreshes shipped dependencies, hardens the IDE and disk operations, and makes application database backups stay within their configured mount. Updating from 1.3.6 is recommended.
+
+- **Proxmox API and input hardening.** Proxmox requests remain under the configured API root; identifiers, storage settings and other inputs are validated more consistently.
+- **IDE and console reliability.** Stronger guest-address validation, an optional separate IDE origin, and improved handling of interrupted streams and unreadable backup files. The optional IDE origin requires its own hostname and proxy configuration; existing installations are unchanged if it is unset. See docs/proxmate-ide.md.
+- **Disk operations.** Only actual data disks can be resized or removed through the data-disk controls.
+- **Application database backups.** Backup destinations must be the configured APPDB_BACKUP_DIR mount or a real subdirectory of it. Standard Docker Compose installations already set the mount; standalone or custom installations must set APPDB_BACKUP_DIR to their permitted root. Existing backups are not moved or deleted. An out-of-root destination is refused with an explanation, so check your scheduled backup settings after upgrading.
+- **Dependency and code-quality updates.** Updated frontend and backend dependencies and tightened CI checks. The final security and CI workflows pass, including CodeQL analysis, production dependency audits, Trivy, frontend and backend tests, browser smoke tests and both Docker builds.
+
+Update through Admin → Settings → Updates, or use `./deploy/update.sh v1.3.7` from a standard installation. Keep a current backup before updating and verify that scheduled backups still target the intended directory.
+
+## 1.3.6
+
 ProxMate 1.3.6 fixes the setup wizard on Proxmox nodes whose disk pools report `vm-vol` content, tidies what the API answers when a request goes wrong, and trims what `/api/health` says without a token. No configuration changes are needed to upgrade from 1.3.x, unless you monitor `/api/health` in detail (below).
 
 - **Setup wizard: disk pools that report `vm-vol`.** On a node whose VM disk pools report their content as `vm-vol`, the wizard's **Default storage pool** dropdown was empty, and since the field is required, setup couldn't be finished. The wizard now lists a pool whether Proxmox reports `images` or `vm-vol`.
