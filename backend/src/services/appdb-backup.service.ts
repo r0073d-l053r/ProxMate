@@ -65,15 +65,58 @@ export async function saveAppDbBackupConfig(data: { dir: string; keep: number })
   await setConfig('appdb_backup_keep', String(data.keep));
 }
 
-/** Prove the admin-selected backup directory can receive a private file.
- * Use a fresh, exclusively created probe: never overwrite or remove an
- * unrelated entry when a backup and a settings save run concurrently. */
-export async function assertWritableBackupDir(dir: string): Promise<void> {
+/**
+ * The operator (not a web request) chooses the backup root. Resolve the
+ * admin's directory before checking containment; a sibling with the same
+ * prefix is not a child. Check every existing path component, so symlinks
+ * cannot redirect filesystem work outside the configured mount.
+ */
+async function ensureBackupDirectory(dir: string): Promise<string> {
+  const configured = process.env['APPDB_BACKUP_DIR']?.trim() || '';
+  if (!configured || !path.isAbsolute(configured) || path.resolve(configured) === path.sep) {
+    throw new Error('Set APPDB_BACKUP_DIR to an absolute backup mount in the backend environment (PROXMATE_BACKUP_DIR selects the host directory in Docker).');
+  }
   if (!dir || !path.isAbsolute(dir)) throw new Error('Backup directory must be an absolute path');
-  await fsp.mkdir(dir, { recursive: true });
-  const probe = path.join(dir, `.proxmate-write-test-${randomBytes(16).toString('hex')}`);
+  const root = path.resolve(configured);
+  const requested = path.resolve(dir);
+  let relative = '';
+  if (requested !== root) {
+    if (!requested.startsWith(root + path.sep)) throw new Error(`Backup directory must be inside "${root}".`);
+    relative = path.relative(root, requested);
+  }
+
+  // Only the operator-configured root itself is created recursively.
+  await fsp.mkdir(root, { recursive: true });
+  const realRoot = await fsp.realpath(root);
+  if (realRoot === path.sep) throw new Error('Backup mount cannot resolve to the filesystem root');
+  if (!relative) return realRoot;
+
+  let current = realRoot;
+  for (const segment of relative.split(path.sep)) {
+    const next = path.resolve(current, segment);
+    if (!next.startsWith(realRoot + path.sep)) throw new Error('Backup directory escapes the configured mount');
+    try {
+      await fsp.mkdir(next);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
+    }
+    const stat = await fsp.lstat(next);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Backup directory must contain only real directories, not symbolic links');
+    current = next;
+  }
+  const canonical = path.resolve(await fsp.realpath(current));
+  if (!canonical.startsWith(realRoot + path.sep)) throw new Error('Backup directory escapes the configured mount');
+  return canonical;
+}
+
+/** Prove the validated directory can receive a private file. */
+export async function assertWritableBackupDir(dir: string): Promise<string> {
+  const target = await ensureBackupDirectory(dir);
+  const probe = path.resolve(target, `.proxmate-write-test-${randomBytes(16).toString('hex')}`);
+  if (!probe.startsWith(target + path.sep)) throw new Error('Invalid backup write probe path');
   await fsp.writeFile(probe, '', { flag: 'wx', mode: 0o600 });
   await fsp.unlink(probe);
+  return target;
 }
 
 /** Valid target dir: empty (disabled) or an absolute path (no relative surprises). */
@@ -155,15 +198,16 @@ export async function runAppDbBackup(now: Date = new Date()): Promise<AppDbBacku
 
   // Create + prove writability BEFORE the VACUUM, so a misconfigured directory
   // fails with an explanation instead of a raw errno from deep inside SQLite.
+  let targetDir: string;
   try {
-    await assertWritableBackupDir(dir);
+    targetDir = await assertWritableBackupDir(dir);
   } catch (err) {
     const reason = explainBackupDirError(dir, err);
     logger.warn({ dir, err }, 'app-db backup target is not writable');
     return { ran: false, reason };
   }
 
-  const file = path.join(dir, appDbBackupFileName(now));
+  const file = path.join(targetDir, appDbBackupFileName(now));
   // The snapshot holds live session tokens in plaintext (only the stored secrets
   // are encrypted), so it must be readable by its owner alone. SQLite would create
   // it world-readable (0644 under the usual umask) and the backup dir is often a
@@ -183,7 +227,7 @@ export async function runAppDbBackup(now: Date = new Date()): Promise<AppDbBacku
     await fsp.unlink(file).catch(() => undefined);
     throw err;
   }
-  const pruned = await pruneAppDbBackups(dir, keep);
+  const pruned = await pruneAppDbBackups(targetDir, keep);
   logger.info({ file, pruned, keep }, 'app-db backup complete');
   return { ran: true, file, pruned };
 }

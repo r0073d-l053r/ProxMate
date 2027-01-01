@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,15 +35,57 @@ const rawExec = vi.mocked(prisma.$executeRawUnsafe);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv('APPDB_BACKUP_DIR', '');
   rawExec.mockResolvedValue(0 as never);
   store.clear();
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 async function tmpDir(): Promise<string> {
-  return await fsp.mkdtemp(path.join(os.tmpdir(), 'pm-appdb-'));
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'pm-appdb-'));
+  vi.stubEnv('APPDB_BACKUP_DIR', root);
+  return root;
 }
 
 describe('backup directory write probe', () => {
+  it('accepts the configured root and creates real nested folders inside it', async () => {
+    const root = await tmpDir();
+    try {
+      expect(await assertWritableBackupDir(root)).toBe(await fsp.realpath(root));
+      const nested = path.join(root, 'daily', 'db');
+      expect(await assertWritableBackupDir(nested)).toBe(await fsp.realpath(nested));
+      expect(await fsp.readdir(nested)).toEqual([]);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects missing root configuration, sibling prefixes, traversal, and symlinks before writing', async () => {
+    const root = await tmpDir();
+    const outside = await fsp.mkdtemp(path.join(os.tmpdir(), 'pm-appdb-outside-'));
+    const sibling = root + '-sibling';
+    try {
+      vi.stubEnv('APPDB_BACKUP_DIR', '');
+      await expect(assertWritableBackupDir(root)).rejects.toThrow(/APPDB_BACKUP_DIR/);
+      vi.stubEnv('APPDB_BACKUP_DIR', root);
+      await expect(assertWritableBackupDir(sibling)).rejects.toThrow(/inside/);
+      await expect(assertWritableBackupDir(path.join(root, '..', path.basename(outside)))).rejects.toThrow(/inside/);
+      await expect(fsp.stat(sibling)).rejects.toMatchObject({ code: 'ENOENT' });
+      await fsp.symlink(outside, path.join(root, 'link'), 'dir');
+      await expect(assertWritableBackupDir(path.join(root, 'link', 'nested'))).rejects.toThrow(/symbolic links/);
+      expect(await fsp.readdir(outside)).toEqual([]);
+      store.set('appdb_backup_dir', outside);
+      const result = await runAppDbBackup();
+      expect(result.ran).toBe(false);
+      expect(result.reason).toMatch(/inside/);
+      expect(rawExec).not.toHaveBeenCalled();
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+      await fsp.rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it('does not overwrite pre-existing files and leaves no temporary probes', async () => {
     const dir = await tmpDir();
     const sentinel = `.proxmate-write-test-${process.pid}`;
