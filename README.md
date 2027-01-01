@@ -332,7 +332,7 @@ Questions, ideas, or a homelab to show off? Join the
 
 ## License
 
-Copyright © 2026 Jewell Net LLC.
+Copyright © 2026-2027 Jewell Net LLC.
 
 ProxMate is **open core**:
 
